@@ -1,0 +1,303 @@
+<!DOCTYPE html>
+<html lang="%LANG%" style="color-scheme: %THEME%">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="token" content="%TOKEN%">
+<title>Lorpbox</title>
+<link rel="icon" href="icon.svg">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="rail">
+  <div class="brand"><svg viewBox="2 2 20 20" aria-hidden="true"><g class="ear el"><path class="fur" d="M4.400 4.200 9.600 8.200 4.400 12z"/><path class="inner" d="M5.200 6.500l2.900 2.300-2.900 1.800z"/></g><g class="ear er"><path class="fur" d="M19.600 4.200 14.400 8.200l5.200 3.800z"/><path class="inner" d="M18.800 6.500l-2.900 2.300 2.900 1.800z"/></g><path class="fur" d="M4.900 9.800 9.600 8.200h4.800l4.700 1.600.500 2.800L12 19.800l-7.600-7.200z"/><path class="cheek" d="M4.400 12.600 8.600 15l3.400 4.800zM19.600 12.600 15.400 15 12 19.800z"/><path class="nose" d="M11.700 18.200h.6"/><g class="eyes"><path class="eye l" d="M8.700 11.700v1.600"/><path class="eye r" d="M15.300 11.700v1.600"/><path class="smile" d="M7.200 13.200l1.500-1.600 1.500 1.600M13.800 13.200l1.500-1.600 1.500 1.600"/></g></svg>Lorpbox</div>
+  <nav role="tablist" aria-orientation="vertical">
+    <button role="tab" data-tab="set" data-icon="set" aria-selected="true" title="Scaletta"><span>Scaletta</span></button>
+    <button role="tab" data-tab="lib" data-icon="lib" aria-selected="false" title="Libreria"><span>Libreria</span><span id="lib-badge" class="badge" hidden></span></button>
+    <button role="tab" data-tab="mix" data-icon="mix" aria-selected="false" title="Brani compatibili"><span>Brani compatibili</span></button>
+    <button role="tab" data-tab="get" data-icon="get" aria-selected="false" title="Download" class="first"><span>Download</span><span id="get-badge" class="badge" hidden></span></button>
+    <button role="tab" data-tab="find" data-icon="find" aria-selected="false" title="Scopri"><span>Scopri</span><span id="want-badge" class="badge" hidden></span></button>
+    <button role="tab" data-tab="base" data-icon="base" aria-selected="false" title="Loop"><span>Loop</span></button>
+    <button role="tab" data-tab="lang" data-icon="lang" aria-selected="false" title="Lingua" class="last"><span>Lingua</span></button>
+    <button role="tab" data-tab="opt" data-icon="opt" aria-selected="false" title="Impostazioni"><span>Impostazioni</span></button>
+  </nav>
+  <div id="scan" class="scan" hidden><span id="scan-text"></span><progress id="scan-bar" max="1" value="0"></progress></div>
+  <button id="live-on" data-icon="live" title="Finestra compatta sempre in primo piano, da affiancare al software DJ"><span>Live</span></button>
+</header>
+
+<main>
+<section id="tab-set" class="tab duo">
+  <form id="controls" class="pane" autocomplete="off" novalidate>
+    <div class="head"><div class="seg" role="radiogroup" aria-label="Modalità">
+      <label><input type="radio" name="mode" value="manual" checked><span>Manuale</span></label>
+      <label><input type="radio" name="mode" value="auto"><span>Automatica</span></label>
+    </div></div>
+    <div class="body">
+    <p class="hint auto-only">BPM e ordine automatici in base a tonalità, forma d'onda e preferenze musicali.</p>
+
+    <label class="row"><span>Durata del set</span><span class="unit"><input type="number" id="minutes" min="1" max="1440" value="60"> min</span></label>
+
+    <div class="group manual-only">
+      <div class="row"><span>BPM</span><span class="unit"><input type="number" id="bpm_min" step="any" min="0" max="10000" value="0" aria-label="BPM minimo"> – <input type="number" id="bpm_max" step="any" min="0" max="10000" value="10000" aria-label="BPM massimo"></span></div>
+      <div class="field">
+        <div class="row"><span>Andamento</span>
+          <select id="curve-preset" aria-label="Andamento">
+            <option value="up">In salita</option><option value="flat">Costante</option>
+            <option value="arc">Picco e chiusura</option><option value="wave">A onde</option>
+            <option value="down">In discesa</option><option value="custom">Personalizzato</option>
+          </select></div>
+        <svg id="curve" viewBox="0 0 300 96" role="img" aria-label="Curva dell'andamento: trascina i punti"></svg>
+        <div class="curve-scale"><span>inizio</span><span id="curve-range"></span><span>fine</span></div>
+      </div>
+    </div>
+
+    <div class="group">
+      <div class="row"><span>Durata per brano</span><label class="check"><input type="checkbox" id="full_tracks"> brano intero</label></div>
+      <div class="row sub" id="play-row"><span>da – a</span><span class="unit"><input type="number" id="play_min" min="10" max="1200" step="5" value="120" aria-label="Secondi minimi"> – <input type="number" id="play_max" min="10" max="1200" step="5" value="180" aria-label="Secondi massimi"> s</span></div>
+      <label class="row sub"><span>Durata del passaggio</span><span class="unit"><input type="number" id="transition" min="0" max="120" value="16"> s</span></label>
+    </div>
+
+    <div class="group">
+      <div class="row"><span>Brani nuovi</span><label class="check"><input type="checkbox" id="new_any" checked> qualsiasi</label></div>
+      <div class="row sub" id="new-row" hidden><input type="range" id="new_pct" min="0" max="100" step="5" value="30" aria-label="Percentuale di brani nuovi"><output id="new_out">30%</output></div>
+    </div>
+
+    <details class="group manual-only"><summary>Altre opzioni</summary>
+      <label class="row" title="Compatibilità armonica tra i brani, secondo le tonalità Camelot"><span>Compatibilità</span><select id="key_mode"><option value="auto">Armonica</option><option value="soft">Flessibile</option><option value="off">Disattivata</option></select></label>
+      <label class="row"><span>Tonalità iniziale</span><select id="start_key"><option value="">qualsiasi</option></select></label>
+      <label class="row"><span>Variazione BPM max</span><span class="unit"><input type="number" id="max_pitch" step="any" min="0" max="100" value="6"> %</span></label>
+      <label class="row"><span>Qualità minima</span><select id="min_quality"><option value="bassa">qualsiasi</option><option value="media">media</option><option value="buona">buona</option><option value="alta">alta</option></select></label>
+      <label class="check"><input type="checkbox" id="half_double"> Consenti metà/doppio tempo</label>
+    </details>
+
+    <div class="group"><div class="row"><span>Generi</span><button type="button" class="link" id="genres-all">Tutti</button></div><div id="genres" class="menu"></div></div>
+    <p class="hint group" id="excluded" hidden></p>
+    </div>
+    <div class="foot"><button class="main" type="submit">Crea scaletta</button><button type="button" id="again" data-mark="dice" title="Stesse impostazioni, brani diversi">Rigenera</button></div>
+  </form>
+
+  <div class="pane setview">
+    <div class="head sethead">
+      <div class="title"><input id="set-name" value="La mia scaletta" aria-label="Nome della scaletta" maxlength="80">
+      <span id="set-info" class="muted"></span></div>
+      <button id="undo" class="ico" data-icon="undo" disabled title="Annulla (Ctrl+Z)" aria-label="Annulla"></button>
+      <select id="sets" aria-label="Scalette salvate"></select>
+      <button id="set-del" class="ico" data-icon="trash" hidden title="Elimina la scaletta salvata" aria-label="Elimina la scaletta salvata"></button>
+      <span class="split"></span>
+      <button id="set-save" class="quiet" data-mark="save">Salva</button>
+      <button id="set-order" class="quiet" data-mark="order" title="Ordina automaticamente i brani per BPM e tonalità; quelli bloccati mantengono la posizione">Riordina</button>
+      <button id="set-play" class="quiet" data-mark="head" title="Riproduce il mix dall'inizio, con i passaggi">Ascolta</button>
+      <button id="set-export" class="main" data-mark="send">Esporta…</button>
+    </div>
+    <div id="warnings"></div>
+    <div id="matrix" class="matrix" aria-hidden="true"><canvas id="chart"></canvas><span id="chart-tip" hidden></span></div>
+    <ol id="rows" class="rows"></ol>
+    <div id="empty" class="empty"><canvas class="fox"></canvas><b>Nuova scaletta</b><span>Scegli un modello per creare una scaletta da ascoltare e modificare.</span>
+      <div id="quick" class="quick"></div>
+      <span>In alternativa, imposta i criteri a sinistra oppure aggiungi brani dalla Libreria e premi “Riordina”.</span></div>
+  </div>
+</section>
+
+<section id="tab-mix" class="tab duo" hidden>
+  <div class="pane">
+    <div class="head"><label class="search"><input type="search" id="m-q" placeholder="Cerca il brano di partenza" aria-label="Cerca il brano di partenza"></label></div>
+    <div id="m-list" class="body list"></div>
+  </div>
+  <div class="pane">
+    <div id="m-head" class="head"></div>
+    <div class="bar strip"><label class="check"><input type="checkbox" id="m-easy"> Solo passaggi facili</label><label class="check"><input type="checkbox" id="m-new"> Solo nuovi</label><label class="check"><input type="checkbox" id="m-genre"> Stesso genere</label><span class="grow"></span><span id="m-info" class="muted"></span></div>
+    <div id="m-rows" class="body list"></div>
+  </div>
+</section>
+
+<section id="tab-lib" class="tab duo" hidden>
+  <div class="pane">
+    <div class="head"><h2>Generi</h2></div>
+    <div id="lib-genre" class="body menu" role="group" aria-label="Genere"></div>
+  </div>
+  <div class="pane">
+    <div class="head"><div class="title"><h2>Libreria</h2><span id="lib-info" class="muted"></span></div>
+      <label class="search"><input type="search" id="q" placeholder="Titolo, artista, 160, 5A" aria-label="Cerca"></label>
+      <select id="lib-show" aria-label="Mostra"><option value="songs">Brani</option><option value="new">Solo nuovi</option><option value="low">Qualità media e bassa</option><option value="ready">Copie migliori disponibili</option><option value="better">Qualità migliorata</option><option value="doubt">BPM incerto</option><option value="keys">Tonalità incerta</option><option value="copies">Duplicati</option><option value="fx">Effetti sonori</option><option value="liked">Mi piace</option></select>
+      <span class="split"></span>
+      <button id="low-all" class="quiet" data-mark="better" hidden></button>
+      <button id="trash-open" class="quiet" data-mark="trash" title="Cestino" aria-label="Cestino"></button>
+      <button id="rescan" class="ico" data-icon="redo" title="Aggiorna la libreria dalle cartelle musicali" aria-label="Aggiorna libreria"></button></div>
+    <div id="found" class="found" hidden></div>
+    <div class="body scroll"><table id="lib"><thead><tr>
+    <th></th><th data-sort="title"><button>Brano</button></th><th data-sort="genre"><button>Genere</button></th>
+    <th data-sort="bpm"><button>BPM</button></th><th data-sort="camelot"><button>Tonalità</button></th>
+    <th data-sort="energy"><button>Energia</button></th><th data-sort="cutoff"><button>Qualità</button></th>
+    <th data-sort="duration"><button>Durata</button></th><th data-sort="size"><button title="Dimensione del file">Dim.</button></th><th data-sort="taste"><button>Affinità</button></th><th></th></tr></thead><tbody></tbody></table>
+    <button id="more" hidden>Mostra altri</button></div>
+  </div>
+</section>
+
+<section id="tab-get" class="tab stacked" hidden>
+  <div class="pane composer">
+    <form id="get-form" class="getbar" autocomplete="off"><textarea id="get-text" rows="1" spellcheck="false" placeholder="Incolla un link, o scrivi artista e titolo" aria-label="Link o titolo"></textarea><input id="get-genre" list="all-genres" placeholder="Genere (automatico)" aria-label="Genere (facoltativo)"><button id="get-go" class="main" data-mark="get">Scarica</button></form>
+    <p class="hint">Brani e playlist da YouTube e SoundCloud. Dai link di Spotify vengono letti solo i titoli, poi cercati su YouTube e SoundCloud. Scarica solo musica che hai il diritto di usare.</p>
+  </div>
+  <div class="pane">
+  <div class="head"><div id="get-nav" class="seg"><button data-get="queue" aria-pressed="true">Scaricati</button><button data-get="dl" aria-pressed="false">Cartelle monitorate<span id="dl-badge" class="badge" hidden></span></button><button data-get="conv" aria-pressed="false">Converti file</button></div>
+    <span id="get-info" class="muted" data-gets="queue"></span><span id="dl-info" class="muted" data-gets="dl" hidden></span><span class="grow"></span>
+    <div class="bar" data-gets="queue"><button id="get-again" class="quiet" data-mark="redo" hidden></button><button id="get-stop" class="quiet" data-mark="stop" hidden>Interrompi tutto</button><button id="get-clear" class="quiet" data-mark="check" hidden>Rimuovi completati</button></div>
+    <div class="bar" data-gets="dl" hidden><button id="dl-slsk" class="quiet" data-mark="look" title="Ricerche e download si fanno in Soulseek; i file completati compaiono qui automaticamente">Apri Soulseek</button><button id="dl-load" class="quiet" data-mark="redo">Aggiorna</button><button id="dl-import" class="main" data-mark="plus" hidden>Importa selezionati</button></div>
+    <div class="bar" data-gets="conv" hidden><button id="c-all" class="quiet" data-mark="turn" hidden>Converti tutti</button><button id="c-pick" class="main" data-mark="folder">Scegli file…</button></div></div>
+  <div class="body sheet">
+  <div class="block" data-gets="queue">
+    <div id="get-found" hidden><div class="bar"><h2>Scegli la versione</h2><span class="grow"></span><button type="button" id="get-close" class="ico" data-icon="x" title="Chiudi" aria-label="Chiudi"></button></div><div id="get-results" class="list"></div></div>
+    <div id="get-rows" class="list"></div></div>
+  <div class="block" data-gets="dl" hidden><p class="hint" id="dl-path"></p>
+    <div id="dl" class="list"></div></div>
+  <div class="block" data-gets="conv" hidden>
+    <p class="hint">Converte video e audio (MP4, MKV, WebM, OPUS, WAV…) in un brano con artista, titolo e genere nei tag, aggiunto ai brani nuovi. Il file originale non viene modificato. La conversione non aumenta la qualità: accanto a ogni file è indicata quella misurata.</p>
+    <div id="c-list" class="list"></div></div>
+  </div></div>
+</section>
+
+<section id="tab-find" class="tab duo" hidden>
+  <div class="pane">
+    <div class="head"><h2>Scopri</h2></div>
+    <div class="body">
+      <div id="find-nav" class="menu"><button data-sub="genre" data-icon="tag" aria-pressed="true"><span>Per genere</span></button><button data-sub="news" data-icon="bell" aria-pressed="false"><span>Nuove uscite</span></button><button data-sub="artists" data-icon="person" aria-pressed="false"><span>Artisti consigliati</span></button><button data-sub="free" data-icon="note" aria-pressed="false"><span>Musica Creative Commons</span></button><button data-sub="want" data-icon="mark" aria-pressed="false"><span>Wishlist</span></button></div>
+      <div id="x-family" class="menu tree group" data-part="genre"></div>
+    </div>
+  </div>
+  <div class="pane">
+    <div class="head" data-part="genre"><div class="title"><h2 id="x-title"></h2><span id="x-info" class="muted"></span></div><div id="x-kind" class="seg"></div><button id="x-want" class="quiet" data-mark="mark" hidden>Aggiungi i primi 10 alla wishlist</button></div>
+    <div class="head" data-part="news" hidden><div class="title"><h2>Nuove uscite</h2><span class="muted">Uscite degli ultimi 18 mesi non ancora in libreria.</span></div><button id="news-go" class="main" data-mark="look">Cerca uscite</button></div>
+    <div class="head" data-part="artists" hidden><div class="title"><h2>Artisti consigliati</h2><span class="muted">Artisti simili ai preferiti e non ancora in libreria. Dati aperti di ListenBrainz e MusicBrainz.</span></div><button id="similar" class="main" data-mark="look">Trova artisti</button></div>
+    <div class="head" data-part="free" hidden><div class="title"><h2>Musica Creative Commons</h2><span id="free-info" class="muted"></span></div>
+      <form id="free-form" class="bar"><label class="search"><input id="free-q" list="free-list" placeholder="Genere, es. deep house" aria-label="Genere"></label><datalist id="free-list"></datalist><button data-mark="look">Cerca</button>
+        <label class="unit">Scarica album con <select id="free-via"><option value="app">Lorpbox</option><option value="qbittorrent">qBittorrent</option><option value="browser">il browser</option></select></label></form></div>
+    <div class="head" data-part="want" hidden><div class="title"><h2>Wishlist</h2><span class="muted">I brani vengono rimossi dalla wishlist quando entrano in libreria.</span></div>
+      <form id="want-form" class="bar"><input id="want-artist" placeholder="Artista" aria-label="Artista"><input id="want-title" placeholder="Titolo" aria-label="Titolo"><button data-mark="plus">Aggiungi</button><button type="button" id="want-all" class="main" data-mark="get" hidden>Scarica tutti</button></form></div>
+    <div class="body sheet">
+      <div class="block" data-part="genre"><div id="x-rows" class="list"></div></div>
+      <div class="block" data-part="news" hidden><div id="news" class="list"></div></div>
+      <div class="block" data-part="artists" hidden><div id="artists" class="cards"></div></div>
+      <div class="block" data-part="free" hidden><p class="hint">Album con licenza Creative Commons dall'Internet Archive, con download gratuito. “ND”: vietata la pubblicazione di remix. “NC”: vietato l'uso commerciale.</p>
+        <div id="free" class="list"></div><button id="free-more" hidden>Mostra altri</button></div>
+      <div class="block" data-part="want" hidden><div id="wanted" class="list"></div></div>
+    </div>
+  </div>
+</section>
+
+<section id="tab-base" class="tab duo" hidden>
+  <div class="pane"><div class="head"><h2>Nuovo loop</h2></div><p id="g-none" class="muted body" hidden>dj-claude non è nella cartella dell'app: la creazione di loop non è disponibile. Le altre funzioni restano attive.</p>
+    <form id="g-form" class="gform"><div class="body">
+      <label class="stack"><span>Brano di riferimento</span><input id="g-song" list="g-songs" placeholder="Cerca un brano (facoltativo)" autocomplete="off"><datalist id="g-songs"></datalist></label>
+      <div class="row"><label class="unit">BPM <input type="number" id="g-bpm" min="1" max="10000" step="any" value="150"></label><label class="unit">Tonalità <input id="g-key" size="4" value="5A" placeholder="5A"></label></div>
+      <label class="stack group"><span>Stile</span><select id="g-style"></select></label>
+      <div class="field"><span class="muted">Elementi</span><div id="g-parts" class="row"><label class="check"><input type="checkbox" value="drums" checked> batteria</label><label class="check"><input type="checkbox" value="bass" checked> basso</label><label class="check"><input type="checkbox" value="melody" checked> melodia</label></div></div>
+      <label class="stack group"><span>Lunghezza</span><select id="g-bars"><option value="4">4 battute</option><option value="8">8 battute</option><option value="16" selected>16 battute</option><option value="32">32 battute</option><option value="64">64 battute</option><option value="128">128 battute</option></select></label>
+      <label class="stack"><span>Struttura</span><select id="g-shape"><option value="loop">Costante</option><option value="intro">Intro: ingresso graduale degli elementi</option><option value="outro">Outro: uscita graduale degli elementi</option></select></label>
+      <details class="group"><summary>Codice dj-claude</summary><p class="hint">Incolla il codice creato con dj-claude in Claude Code per convertirlo in MP3 con questi BPM e questa tonalità. Se è presente un codice, lo stile viene ignorato.</p><textarea id="g-code" rows="6" spellcheck="false" placeholder='stack(s("bd*4"), note("c2 eb2").s("sawtooth"))'></textarea></details>
+      </div><div class="foot"><button id="g-go" class="main" data-mark="base">Crea e ascolta</button></div></form></div>
+  <div class="pane"><div class="head"><div class="title"><h2>Loop recenti</h2><span class="muted">I loop non salvati in libreria vengono eliminati alla chiusura dell'app.</span></div></div><div id="g-list" class="body list"></div></div>
+</section>
+
+<section id="tab-lang" class="tab duo" hidden>
+  <div class="pane"><div class="head"><h2>Lingua</h2></div><div id="lang-list" class="body menu" role="group" aria-label="Lingua"></div></div>
+  <div class="pane" id="lang-view"><div class="head"><div class="title"><h2 id="lang-title"></h2><span id="lang-info" class="muted"></span></div><button id="lang-go" class="main" data-mark="redo"></button></div>
+    <div class="body sheet" id="lang-body"></div></div>
+</section>
+
+<section id="tab-opt" class="tab duo" hidden>
+  <div class="pane"><div class="head"><h2>Impostazioni</h2></div><div id="opt-nav" class="body menu"><button type="button" data-go="opt-shade" data-icon="shade"><span>Aspetto</span></button><button type="button" data-go="opt-folder" data-icon="folder"><span>Cartelle</span></button><button type="button" data-go="opt-get" data-icon="get"><span>Download</span></button><button type="button" data-go="opt-send" data-icon="send"><span>Esportazione</span></button><button type="button" data-go="opt-vol" data-icon="vol"><span>Ascolto</span></button><button type="button" data-go="opt-heart" data-icon="heart"><span>Preferenze musicali</span></button><button type="button" data-go="opt-head" data-icon="head"><span>ListenBrainz</span></button></div><div class="foot muted">Lorpbox %VERSION%</div></div>
+  <div class="pane"><div class="head"><div class="title"><h2 id="opt-title">Aspetto</h2></div><span class="grow"></span><button id="o-save" class="main" data-mark="save">Salva impostazioni</button></div>
+  <div class="body sheet" id="opt-body">
+  <div class="block set" id="opt-shade"><div><h2>Aspetto</h2><p class="hint">Chiaro o scuro</p></div><div class="fields">
+    <label class="row"><span>Colori</span><select id="o-theme"><option value="auto">Come Windows</option><option value="light">Chiari</option><option value="dark">Scuri</option></select></label></div></div>
+  <div class="block set" id="opt-folder"><div><h2>Cartelle</h2><p class="hint">Origine e destinazione dei file</p></div><div class="fields">
+    <label class="stack"><span>Cartelle musicali (sola lettura), una per riga</span><textarea id="o-roots" rows="2" spellcheck="false"></textarea></label><button data-pick="o-roots" class="pick" data-mark="folder">Aggiungi cartella…</button>
+    <label class="stack"><span>Brani nuovi</span><input id="o-new" spellcheck="false"></label>
+    <label class="stack"><span>Versioni migliori</span><input id="o-better" spellcheck="false"></label>
+    <label class="stack"><span>Scalette esportate</span><input id="o-out" spellcheck="false"></label></div></div>
+  <div class="block set" id="opt-get"><div><h2>Download</h2><p class="hint">Archiviazione e qualità</p></div><div class="fields">
+    <label class="check"><input type="checkbox" id="o-sort"> Archivia automaticamente per genere i brani delle cartelle monitorate</label>
+    <label class="check"><input type="checkbox" id="o-auto"> Sostituisci automaticamente i brani quando esiste una copia identica di qualità superiore (l'originale viene conservato e si può ripristinare)</label>
+    <label class="check"><input type="checkbox" id="o-paid"> Mostra prezzi e negozi a pagamento (si aprono nel browser)</label>
+    <p class="hint" id="o-dl"></p>
+    <label class="stack"><span>Altre cartelle monitorate (iTunes, Beatport…), una per riga</span><textarea id="o-watch" rows="2" spellcheck="false"></textarea></label><button data-pick="o-watch" class="pick" data-mark="folder">Aggiungi cartella…</button>
+    <label class="stack"><span>Percorso di Soulseek (vuoto: rilevamento automatico)</span><input id="o-slsk" spellcheck="false" placeholder="…\SoulseekQt\SoulseekQt.exe"></label>
+    <div class="bar"><button id="o-engine" data-mark="redo">Aggiorna il downloader</button><span id="o-engine-info" class="muted">Da usare se i download da YouTube o SoundCloud non funzionano.</span></div>
+    <p class="hint">In Soulseek imposta come cartella dei download una delle cartelle monitorate. Lorpbox apre il programma e rileva i file completati. Ricerche e download si fanno in Soulseek, solo per brani che hai il diritto di scaricare.</p></div></div>
+  <div class="block set" id="opt-send"><div><h2>Esportazione</h2><p class="hint">Formato e nomi dei file</p></div><div class="fields">
+    <label class="row"><span>Formato</span><select id="o-format"></select></label>
+    <label class="row"><span>Nomi dei file</span><select id="o-names"><option value="dj">01 - 160 - 5A - Artista - Titolo</option><option value="plain">01 - Artista - Titolo</option></select></label></div></div>
+  <div class="block set" id="opt-vol"><div><h2>Ascolto</h2><p class="hint">Riproduzione nell'app</p></div><div class="fields">
+    <label class="check"><input type="checkbox" id="o-level"> Normalizzazione del volume: tutti i brani allo stesso livello (i file non vengono modificati)</label></div></div>
+  <div class="block set" id="opt-heart"><div><h2>Preferenze musicali</h2><p class="hint">Base per i suggerimenti</p></div><div class="fields">
+    <label class="stack"><span>Artisti preferiti, separati da virgola</span><textarea id="o-seeds" rows="2"></textarea></label>
+    <div id="taste"></div></div></div>
+  <div class="block set" id="opt-head"><div><h2>Cronologia ListenBrainz</h2><p class="hint">Facoltativo</p></div><div class="fields">
+    <p class="hint">Servizio gratuito e open source che registra la cronologia di ascolto. Attivalo dal sito di ListenBrainz, poi inserisci qui il nome utente. Nessuna password richiesta.</p>
+    <div class="bar"><input id="o-lb" placeholder="nome utente" aria-label="Nome utente ListenBrainz"><button id="lb-on">Attiva</button><button id="lb-off" hidden>Disattiva</button><span id="lb-info" class="muted"></span></div></div></div>
+  </div></div>
+</section>
+</main>
+
+<section id="live" class="live" hidden>
+  <header><b data-icon="live">Live</b><span id="l-count" class="muted"></span><span class="grow"></span><button id="live-off" data-mark="x">Chiudi</button></header>
+  <div id="l-now" class="lcard onair"></div>
+  <div id="l-next" class="lcard"></div>
+  <div class="buttons"><button id="l-prev" data-mark="undo">Indietro</button><button id="l-go" class="main">Brano successivo</button></div>
+  <h3>Alternative</h3><div id="l-alt" class="list"></div>
+  <h3>Scaletta</h3><ol id="l-list"></ol>
+</section>
+
+<footer id="player" class="player pane idle">
+  <canvas id="p-zoom" class="zoom" hidden title="Forma d'onda ingrandita: linee alte = primo battito, linee bronzo = inizio frase"></canvas>
+  <div class="now"><div class="art"><span class="cover"></span><img id="p-cover" class="cover" alt="" hidden></div><div><b id="p-title">Nessun brano</b><span id="p-sub" class="muted">Premi play su un brano per ascoltarlo</span></div></div>
+  <div class="buttons">
+    <button id="p-prev" class="ico" data-icon="prev" title="Precedente" aria-label="Precedente"></button>
+    <button id="p-play" class="round" aria-label="Riproduci"></button>
+    <button id="p-next" class="ico" data-icon="next" title="Successivo (N)" aria-label="Successivo"></button>
+  </div>
+  <span id="p-time">0:00</span><div class="wavebox"><canvas id="p-wave"></canvas></div><span id="p-dur" class="muted">0:00</span>
+  <canvas id="p-eq" aria-hidden="true"></canvas>
+  <div class="side"><button id="p-match" class="ico" data-icon="mix" disabled title="Mostra i brani compatibili"><span>Compatibili</span></button><button id="p-grid" class="ico" data-icon="tempo" disabled title="Modifica BPM, beatgrid e tonalità (T per il tap tempo)"><span>BPM</span></button><button id="p-in" class="ico" data-icon="from" title="Imposta qui il punto di entrata in scaletta"><span>Punto di entrata</span></button><button id="p-out" class="ico" data-icon="to" title="Imposta qui il punto di uscita in scaletta"><span>Punto di uscita</span></button></div>
+  <label class="vol" data-icon="vol" title="Volume"><input id="p-vol" type="range" min="0" max="1" step="0.01" value="0.8" aria-label="Volume"></label>
+</footer>
+
+<dialog id="export"><form method="dialog"><h2>Esporta scaletta</h2>
+  <p>Crea una cartella con copie numerate dei brani. Gli originali non vengono modificati.</p>
+  <label class="row"><span>Formato</span><select id="e-format"></select></label>
+  <p class="hint">Il formato scelto su un singolo brano ha la precedenza.</p>
+  <label class="row"><span>Nomi</span><select id="e-names"><option value="dj">01 - 160 - 5A - Artista - Titolo</option><option value="plain">01 - Artista - Titolo</option></select></label>
+  <label class="check"><input type="checkbox" id="e-mix"> Crea anche un mix unico in MP3</label>
+  <label class="check"><input type="checkbox" id="e-rekordbox"> Crea anche il file per rekordbox (beatgrid, drop, punti di entrata e di uscita)</label>
+  <p id="e-size" class="muted"></p><p id="e-where" class="muted"></p>
+  <div id="e-progress" hidden><progress max="1" value="0"></progress><span class="muted"></span></div>
+  <div id="e-done" hidden></div>
+  <div class="actions"><button value="close" id="e-close">Chiudi</button><button type="button" id="e-open" data-mark="folder" hidden>Apri cartella</button><button type="button" id="e-go" class="main" data-mark="send">Esporta</button></div>
+</form></dialog>
+<dialog id="swap"><form method="dialog"><h2>Sostituisci brano</h2><div id="swap-list" class="list"></div><div class="actions"><button value="close">Chiudi</button></div></form></dialog>
+<dialog id="better" class="wide"><form method="dialog"><h2>Migliora qualità</h2><div id="b-head" class="bhead"></div>
+  <div id="b-search" class="searching"></div>
+  <h3>Versioni da confrontare</h3><div id="b-files" class="list"></div>
+  <div id="b-paid" hidden><h3>A pagamento</h3><p class="hint">Beatport e Qobuz offrono il download immediato in MP3 320 o lossless. Apple vende AAC 256 tramite iTunes. L'app non effettua acquisti.</p><div id="b-shops"></div><div id="b-offers" class="list"></div></div>
+  <p class="hint">Il file originale viene conservato e si può ripristinare. Scalette, riproduzione ed esportazioni usano quello nuovo.</p>
+  <div class="actions"><button type="button" id="b-next">Brano successivo</button><button type="button" id="b-pick" data-mark="folder">Scegli un file…</button><button value="close">Chiudi</button></div></form></dialog>
+<dialog id="trash" class="wide"><form method="dialog"><h2>Cestino</h2><p class="hint" id="t-info"></p>
+  <div id="t-list" class="list"></div><div class="actions"><div id="t-all" class="tools"></div><span class="grow"></span><button value="close">Chiudi</button></div></form></dialog>
+<datalist id="all-genres"></datalist>
+<dialog id="grid" class="float"><form method="dialog"><h2>BPM e beatgrid</h2><div id="grid-body"></div><div class="actions"><button value="close">Chiudi</button></div></form></dialog>
+<div id="toast" role="status" aria-live="polite"></div>
+<script src="english.js"></script>
+<script src="say.js"></script>
+<script src="icons.js"></script>
+<script src="base.js"></script>
+<script src="player.js"></script>
+<script src="better.js"></script>
+<script src="explore.js"></script>
+<script src="bases.js"></script>
+<script src="get.js"></script>
+<script src="extra.js"></script>
+<script src="sizes.js"></script>
+<script src="lang.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

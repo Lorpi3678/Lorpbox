@@ -1,0 +1,38 @@
+# Pushing a tag such as v1.0 builds the installer and publishes it as a release.
+name: Installer
+on:
+  push:
+    tags: ["v*"]
+permissions:
+  contents: write
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.13"
+      - uses: actions/setup-node@v5
+        with:
+          node-version: "26"
+      - name: Build the installer
+        shell: pwsh
+        run: ./strumenti/installatore.ps1 -Versione $env:GITHUB_REF_NAME.TrimStart('v')
+      - name: Publish the release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $setup = Get-Item uscita/*.exe
+          $sha = (Get-FileHash $setup -Algorithm SHA256).Hash
+          $notes = @(
+            "DJ set planner for Windows 10 and 11 (64-bit). Interface in English and Italian."
+            ""
+            "**Install:** download ``$($setup.Name)`` below and open it. See the [installation guide](https://github.com/$env:GITHUB_REPOSITORY#installation)."
+            ""
+            "**Update:** close Lorpbox and open the new installer. Your music, sets and data are kept."
+            ""
+            "SHA-256: ``$sha``"
+          ) -join "`n"
+          gh release create $env:GITHUB_REF_NAME $setup.FullName --latest --title "Lorpbox $($env:GITHUB_REF_NAME.TrimStart('v'))" --notes $notes
