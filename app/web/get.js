@@ -48,6 +48,7 @@ function queueRow(i) {
   const box = el("div", { class: "tools" });
   if (WORKING.includes(i.state)) box.append(button(say("Interrompi"), () => act(i.key, "stop")));
   if (i.state === "fatto" && t) box.append(button(open === "copie" ? say("Chiudi") : say("Altre versioni"), show("copie")), button(say("Rinomina"), show("nome")), ico("plus", say("Aggiungi alla scaletta"), guard(async () => { await change(() => S.rows.push({ id: t.id })); toast(say("Aggiunto: {title}", { title: t.title })); })));
+  if (i.suggest && t && t.genre === "To Sort") box.prepend(button(say("Crea “{genre}”", { genre: genreName(i.suggest) }), makeFolder(i.suggest), true));
   if (i.better && i.state === "fatto" && !i.new && T(i.better)) box.append(button(say("Confronta"), () => openBetter(i.better), true));
   if (i.new && T(i.new)?.instead_of) box.append(button(say("Ripristina originale"), guard((e) => busy(e.currentTarget, async () => { await goBack(T(i.new)); drawQueue(true); }))));
   if (i.state === "doppio") box.append(button(say("Scarica comunque"), () => act(i.key, "anyway")));
@@ -57,7 +58,7 @@ function queueRow(i) {
   const mine = t || T(i.new || i.have || i.better), where = [i.artist, i.list && say("da “{list}”", { list: i.list }), !i.list && SITE[i.source]].filter(Boolean).join(", ");
   const row = el("div", { class: "job " + i.state }, el("div", { class: "entry" }, framed(i.cover ? pic(i.cover) : mine ? cover(mine.id) : pic(""), mine && ico("play", say("Ascolta"), () => playSingle(mine.id))),
     el("div", { class: "name" }, el("b", { title: titleOf(i) }, t?.title || titleOf(i) || i.url), el("span", {}, t ? t.artist || where : where), i.note && i.state !== "doppio" ? el("span", { class: "why" }, i.note) : ""),
-    t ? el("label", { class: "into" }, el("span", {}, i.why === say("scelto da te") || t.genre !== i.genre ? say("Cartella") : say("Cartella, {why}", { why: i.why })), el("input", { class: "genre", list: "all-genres", value: genreName(t.genre), "aria-label": say("Genere di {title}", { title: t.title }), onchange: guard(async (e) => { await fix(t.id, { changes: { genre: genreValue(e.target.value.trim()) || null } }); drawGenres(); toast(say("Spostato in “{genre}”", { genre: genreName(T(t.id).genre) })); }) })) : "",
+    t ? el("label", { class: "into" }, el("span", {}, i.why === say("scelto da te") || t.genre !== i.genre ? say("Cartella") : say("Cartella, {why}", { why: i.why })), el("input", { class: "genre", list: "all-genres", value: genreName(t.genre), "aria-label": say("Genere di {title}", { title: t.title }), onchange: guard(async (e) => { const n = e.target; try { await fix(t.id, { changes: { genre: genreValue(n.value.trim()) || null } }); } catch (x) { n.value = genreName(t.genre); throw x; } drawGenres(); toast(say("Spostato in “{genre}”", { genre: genreName(T(t.id).genre) })); }) })) : "",
     el("div", { class: "jobstate" }, stateOf(i)), box));
   if (open === "nome" && t) {
     const artist = el("input", { value: t.artist, placeholder: say("Artista"), "aria-label": say("Artista") }), title = el("input", { value: t.title, placeholder: say("Titolo"), "aria-label": say("Titolo"), class: "grow" });
@@ -89,13 +90,20 @@ async function poll() {
   try {
     const r = await api("grab-list", { on: P.decks.filter((d) => d.id && !d.a.paused).map((d) => d.id) }); active = r.active; Q.rows = r.rows; Q.batch = r.batch;
     if (Q.stamp !== null && r.stamp !== Q.stamp) Q.stale = 1; Q.stamp = r.stamp;
+    drawTagger(r.tagger); if (Q.heard !== undefined && r.tagger.stamp !== Q.heard) Q.stale = 1; Q.heard = r.tagger.stamp;
     if (r.filed.length) { Q.stale = 1; toast(many(r.filed.length, "Archiviato: {title}, in “{genre}”", "{n} brani archiviati per genere", { title: r.filed[0].title, genre: genreName(r.filed[0].genre) })); }
+    drawUpdate(r.update);
     if (r.bettered.length) { Q.stale = 1; toast(many(r.bettered.length, "Qualità migliorata: {title}", "{n} brani con qualità migliorata", { title: r.bettered[0] })); }
     if (Q.stale && !editing() && (!active || Date.now() - Q.loaded > 9000)) { Q.stale = 0; Q.loaded = Date.now(); await load(); loadDownloads().catch(() => {}); }
     drawQueue(); if ($("better").open) drawSearch();
   } catch { /* ci riprova al prossimo giro */ } finally { Q.busy = false; }
   Q.timer = setTimeout(poll, Q.again ? 50 : active ? 700 : Q.stale ? 2000 : 6000); Q.again = false;
 }
+function drawTagger(g) {
+  if (!Q.asked && !g.left) return; Q.asked = Q.asked || g.left > 0;
+  $("o-genres-info").textContent = [g.left ? many(g.left, "Classificazione: 1 brano rimasto", "Classificazione: {n} brani rimasti") : say("Generi aggiornati"), g.note].filter(Boolean).join(". ");
+}
+$("o-genres").addEventListener("click", guard(async (e) => { const r = await busy(e.currentTarget, () => api("genres-again")); Q.asked = r.count > 0; $("o-genres-info").textContent = r.count ? many(r.count, "1 brano in coda", "{n} brani in coda") : say("Nessun brano da riclassificare."); poll(); }));
 const engine = guard(async (e) => {
   const b = e.currentTarget, r = await busy(b, () => api("grab-update")), text = r.new ? say("Downloader aggiornato alla versione {v}", { v: r.version }) : say("È già l'ultima versione ({v})", { v: r.version }); $("o-engine-info").textContent = text; toast(text);
 });

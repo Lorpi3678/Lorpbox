@@ -2,6 +2,8 @@
 // senza (Disinstalla.exe) lo toglie. Non chiede i diritti di amministratore e non tocca mai musica e dati.
 //
 // Senza finestra: /silenzioso [/cartella="D:\Lorpbox"] [/icone="cartella dei collegamenti"]
+// Dall'app: /aggiorna /cartella= /attendi=<processo> /dati=<copia dei dati per la prova> /esito=<file>. Aspetta che Lorpbox si chiuda,
+// prova la versione nuova, la mette al posto della vecchia e riapre. Se qualcosa non va resta quella di prima, con il motivo nell'esito.
 // Lingua: italiano se Windows e in italiano, altrimenti inglese; /lingua=it|en la impone.
 using System;
 using System.Collections.Generic;
@@ -12,6 +14,8 @@ using System.IO;
 using System.IO.Compression;
 using System.Linq;
 using System.Reflection;
+using System.Text.RegularExpressions;
+using System.Threading;
 using System.Threading.Tasks;
 using System.Windows.Forms;
 using Microsoft.Win32;
@@ -38,7 +42,18 @@ static class Setup
         bool install, quiet = args.Contains("/silenzioso");
         var lang = (Option(args, "/lingua=") ?? CultureInfo.CurrentUICulture.TwoLetterISOLanguageName).ToLowerInvariant();
         italian = lang == "it";
+        var emptied = Option(args, "/ultimo=");
+        if (emptied != null) { Last(emptied); return 0; }
         using (var s = Open()) install = s != null;
+        if (install && args.Contains("/aggiorna"))
+        {
+            Application.EnableVisualStyles();
+            Application.SetCompatibleTextRenderingDefault(false);
+            if (quiet) return Update(args, null) ? 0 : 1;
+            var window = new Updating(args);
+            Application.Run(window);
+            return window.Good ? 0 : 1;
+        }
         if (quiet)
         {
             try
@@ -88,7 +103,52 @@ static class Setup
     static bool Free(string folder)
     {
         if (Path.GetPathRoot(folder) == folder) return false;
-        return !Directory.Exists(folder) || File.Exists(Path.Combine(folder, Exe)) || File.Exists(Path.Combine(folder, "dati", "libreria.db")) || !Directory.EnumerateFileSystemEntries(folder).Any();
+        return !Directory.Exists(folder) || File.Exists(Path.Combine(folder, Exe)) || Databases(folder).Any() || !Directory.EnumerateFileSystemEntries(folder).Any();
+    }
+
+    /// <summary>I dati di chi li tiene accanto al programma: la versione 1.0 li metteva in "dati".</summary>
+    static IEnumerable<string> Databases(string folder)
+    {
+        return new[] { "dati", "Dati", "Data" }.Distinct(StringComparer.OrdinalIgnoreCase).SelectMany(d => new[] { "library.db", "libreria.db" }.Select(f => Path.Combine(folder, d, f))).Where(File.Exists);
+    }
+
+    /// <summary>Aggiornamento chiesto dall'app. Riapre sempre Lorpbox: la versione nuova, o quella di prima se qualcosa e andato storto.</summary>
+    public static bool Update(string[] args, Action<int> progress)
+    {
+        string folder = Option(args, "/cartella="), result = Option(args, "/esito="), text = "ok";
+        try
+        {
+            if (folder == null || !File.Exists(Path.Combine(folder, Exe))) throw new Exception(Name + T(" non è in questa cartella.", " isn't in this folder."));
+            int id;
+            if (int.TryParse(Option(args, "/attendi="), out id)) WaitFor(id);
+            Install(folder, null, false, progress, fresh => Try(fresh, Option(args, "/dati=")), true);
+        }
+        catch (Exception e) { text = e.Message; }
+        if (result != null) try { File.WriteAllText(result, text); } catch (Exception) { }
+        try { if (folder != null) Start(folder); } catch (Exception) { }
+        return text == "ok";
+    }
+
+    static void WaitFor(int id)
+    {
+        try { using (var p = Process.GetProcessById(id)) p.WaitForExit(60000); }
+        catch (ArgumentException) { }       // gia chiuso
+    }
+
+    /// <summary>La versione nuova si deve aprire e leggere una copia dei dati, prima di prendere il posto dell'altra.</summary>
+    static void Try(string fresh, string data)
+    {
+        if (data == null) return;
+        var report = Path.Combine(data, "prova.txt");
+        Wipe(report);
+        using (var p = Process.Start(new ProcessStartInfo(Path.Combine(fresh, Exe), "--prova \"" + report + "\" --dati \"" + data + "\"") { WorkingDirectory = data, UseShellExecute = false }))
+            if (!p.WaitForExit(120000))
+            {
+                try { p.Kill(); p.WaitForExit(5000); } catch (Exception) { }
+            }
+        var text = File.Exists(report) ? File.ReadAllText(report) : "";
+        if (!Regex.IsMatch(text, @"^\d+ generi, \d+ righe, motore \d"))
+            throw new Exception(T("La versione nuova non si apre su questo PC: resta quella di prima.", "The new version doesn't open on this PC: the previous one was kept."));
     }
 
     static void CheckClosed(string folder)
@@ -99,7 +159,8 @@ static class Setup
         catch (IOException) { throw new Exception(Name + T(" è aperto: chiudilo e riprova.", " is open: close it and try again.")); }
     }
 
-    public static string Install(string chosen, string icons, bool desktop, Action<int> progress)
+    /// <summary>`update`: collegamenti e registrazione in Windows restano come li ha l'utente, cambia solo la versione scritta.</summary>
+    public static string Install(string chosen, string icons, bool desktop, Action<int> progress, Action<string> check = null, bool update = false)
     {
         var folder = Target(chosen);
         CheckClosed(folder);
@@ -110,9 +171,17 @@ static class Setup
         try
         {
             long size = Unpack(fresh, progress);
-            var db = Path.Combine(folder, "dati", "libreria.db");
-            if (File.Exists(db)) File.Copy(db, Path.Combine(folder, "dati", "libreria-versione-prima.db"), true);
-            Swap(folder, fresh, old);
+            foreach (var db in Databases(folder).ToList()) File.Copy(db, Path.Combine(Path.GetDirectoryName(db), Path.GetFileName(db) == "library.db" ? "library-previous.db" : "libreria-versione-prima.db"), true);
+            if (check != null) check(fresh);
+            // Antivirus e processi che si stanno chiudendo tengono i file ancora per qualche secondo.
+            for (int left = update ? 15 : 0; ; left--)
+                try { Swap(folder, fresh, old); break; }
+                catch (Exception) { if (left == 0) throw; Thread.Sleep(1000); }
+            if (update)
+            {
+                try { Registered(folder, size); } catch (Exception) { }      // il programma nuovo c'e gia: qui cambia solo l'elenco di Windows
+                return folder;
+            }
             var links = Links(folder, icons, desktop);
             using (var k = Registry.CurrentUser.CreateSubKey(Key))
             {
@@ -133,10 +202,20 @@ static class Setup
         }
         finally
         {
-            Wipe(fresh);
-            Wipe(old);
+            // Un avanzo ancora in uso non e un'installazione fallita: lo toglie la prossima.
+            foreach (var rest in new[] { fresh, old }) try { Wipe(rest); } catch (Exception) { }
         }
         return folder;
+    }
+
+    static void Registered(string folder, long size)
+    {
+        using (var k = Registry.CurrentUser.OpenSubKey(Key, true))
+        {
+            if (k == null || !string.Equals(k.GetValue("InstallLocation") as string, folder, StringComparison.OrdinalIgnoreCase)) return;
+            k.SetValue("DisplayVersion", Build.Version);
+            k.SetValue("EstimatedSize", (int)(size / 1024), RegistryValueKind.DWord);
+        }
     }
 
     static long Unpack(string to, Action<int> progress)
@@ -227,11 +306,25 @@ static class Setup
                 Registry.CurrentUser.DeleteSubKeyTree(Key, false);
             }
         bool empty = Directory.EnumerateFileSystemEntries(folder).All(p => Path.GetFileName(p).Equals(Remover, StringComparison.OrdinalIgnoreCase));
-        // Un programma aperto non si cancella da solo: Windows ci riprova per qualche minuto. `rd` toglie la cartella solo se e vuota.
-        var self = "\"" + Path.Combine(folder, Remover) + "\"";
-        Process.Start(new ProcessStartInfo("cmd.exe", "/c (for /l %i in (1,1,200) do @if exist " + self + " (ping 127.0.0.1 -n 3 >nul & del " + self + " 2>nul)) & rd \"" + folder + "\"")
-        { CreateNoWindow = true, UseShellExecute = false, WorkingDirectory = Path.GetTempPath() });
+        // Un programma aperto non si cancella da solo: lo fa una sua copia fuori dalla cartella, appena questo si chiude.
+        try
+        {
+            var copy = Path.Combine(Path.GetTempPath(), Name + "-" + Remover);
+            File.Copy(Path.Combine(folder, Remover), copy, true);
+            Process.Start(new ProcessStartInfo(copy, "/ultimo=\"" + folder + "\"") { UseShellExecute = false, WorkingDirectory = Path.GetTempPath() });
+        }
+        catch (Exception) { return false; }     // il programma e gia tolto: resta solo Disinstalla.exe
         return empty;
+    }
+
+    /// <summary>Toglie Disinstalla.exe, riprovando per qualche minuto finche e aperto, e la cartella solo se e vuota.</summary>
+    static void Last(string folder)
+    {
+        var self = Path.Combine(folder, Remover);
+        for (int i = 0; i < 600 && File.Exists(self); i++)
+            try { File.Delete(self); }
+            catch (Exception) { System.Threading.Thread.Sleep(1000); }
+        try { Directory.Delete(folder); } catch (Exception) { }
     }
 
     public static bool HasWebView()
@@ -248,6 +341,40 @@ static class Setup
     public static void Start(string folder)
     {
         Process.Start(new ProcessStartInfo(Path.Combine(folder, Exe)) { WorkingDirectory = folder });
+    }
+}
+
+/// <summary>La finestrella che si vede mentre Lorpbox e chiuso.</summary>
+class Updating : Form
+{
+    public bool Good;
+    bool done;
+
+    public Updating(string[] args)
+    {
+        Text = Setup.Name;
+        Font = new Font("Segoe UI", 9.75f);
+        AutoScaleDimensions = new SizeF(96, 96);
+        AutoScaleMode = AutoScaleMode.Dpi;
+        ClientSize = new Size(380, 92);
+        BackColor = Color.White;
+        FormBorderStyle = FormBorderStyle.FixedSingle;
+        MaximizeBox = MinimizeBox = false;
+        StartPosition = FormStartPosition.CenterScreen;
+        try { Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath); } catch (Exception) { }
+        var bar = new ProgressBar { Left = 24, Top = 56, Width = 332, Height = 8 };
+        Controls.Add(new Label { Left = 24, Top = 20, Width = 332, Height = 24, Text = Setup.T("Aggiornamento alla versione ", "Updating to version ") + Build.Version + "…" });
+        Controls.Add(bar);
+        FormClosing += (s, e) => e.Cancel = !done;
+        Shown += async delegate
+        {
+            int last = -1;
+            // Finita la copia resta da provare la versione nuova: la barra scorre senza una misura.
+            IProgress<int> progress = new Progress<int>(v => { if (v >= 100) bar.Style = ProgressBarStyle.Marquee; else bar.Value = v; });
+            Good = await Task.Run(() => Setup.Update(args, v => { if (v != last) progress.Report(last = v); }));
+            done = true;
+            Close();
+        };
     }
 }
 
@@ -282,7 +409,7 @@ class Window : Form
         var text = new Label
         {
             Left = 24, Top = 60, Width = 472, Height = 44,
-            Text = install ? Setup.T("Programma, musica scaricata e dati vengono salvati in questa cartella. Non servono i diritti di amministratore.", "The app, downloaded music and data are saved in this folder. Administrator rights aren't needed.")
+            Text = install ? Setup.T("Qui va solo il programma: le cartelle per musica e dati si scelgono al primo avvio. Non servono i diritti di amministratore.", "Only the app goes here: you choose the folders for music and data on first run. Administrator rights aren't needed.")
                            : Setup.T("Rimuove il programma. Musica, scalette e dati vengono conservati in:", "Removes the app. Music, sets and data are kept in:")
         };
         folder.Text = install ? Setup.DefaultFolder() : Setup.Own();

@@ -17,7 +17,7 @@ export const STYLES = [
     ${kick('x*4', 1.5, 0.22)}.gain(.9),
     s("[~ ho]*4").gain(.32).hpf(5000), s("hh:3*8").gain(.14).hpf(7000), s("~ cp ~ cp").gain(.34).room(.2),
     note("<[f2 f2 f3 f2 ab2 f2 eb3 f2 f2 c3 f2 f3 f2 ab2 eb2 f2] [f2 f3 f2 f2 c3 f2 db3 f2 f2 f2 ab2 f2 eb3 f2 c2 eb2]>").s("sawtooth").lpf(sine.range(280, 2800).slow(8)).lpq(16).decay(.11).sustain(.05).distort(.9).gain(.42))` },
-  { name: 'Tekno e Tribe', family: 'Techno', bpm: 180, code: `stack(
+  { name: 'Tekno & Tribe', family: 'Techno', bpm: 180, code: `stack(
     ${kick('x*4', 2, 0.2)}.gain(.95),
     note("[~ f2 f2 f2]*4").s("sawtooth").lpf(420).decay(.07).sustain(0).distort(.7).gain(.5),
     s("[~ ho]*4").gain(.34).hpf(5000), s("hh:3*16").gain("[.08 .16 .12 .16]*4").hpf(7000), s("~ ~ ~ [~ cp]").gain(.35),

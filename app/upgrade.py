@@ -16,6 +16,7 @@ import numpy as np
 
 import analysis
 import discover
+import folders
 import mutagen
 import mutagen.mp3
 from library import EXTS, fingerprint, plain, read_meta, split_artists
@@ -318,14 +319,13 @@ def candidates(t, files):
     return out
 
 
-def place(src, t, folder):
+def place(lib, src, t, folder):
     """Copia la versione nuova nella cartella dell'app, con lo stesso nome curato di quella vecchia."""
     ext = os.path.splitext(src)[1].lower()
     if ext not in EXTS:
         raise ValueError("Formato non riconosciuto.")
-    target = os.path.join(folder, discover.safe_name(t["genre"], 60))
+    target, name = folders.spot(lib, folder, t["genre"], t["artist"], t["title"])
     os.makedirs(target, exist_ok=True)
-    name = discover.safe_name(f"{t['artist']} - {t['title']}" if t["artist"] else t["title"])
     path = os.path.join(target, name + ext)
     if os.path.exists(path) and fingerprint(path) == fingerprint(src):
         return path

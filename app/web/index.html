@@ -4,13 +4,13 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="token" content="%TOKEN%">
-<title>Lorpbox</title>
+<title>Lorpbox %VERSION%</title>
 <link rel="icon" href="icon.svg">
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
 <header class="rail">
-  <div class="brand"><svg viewBox="2 2 20 20" aria-hidden="true"><g class="ear el"><path class="fur" d="M4.400 4.200 9.600 8.200 4.400 12z"/><path class="inner" d="M5.200 6.500l2.900 2.300-2.900 1.800z"/></g><g class="ear er"><path class="fur" d="M19.600 4.200 14.400 8.200l5.200 3.800z"/><path class="inner" d="M18.800 6.500l-2.900 2.300 2.900 1.800z"/></g><path class="fur" d="M4.900 9.800 9.600 8.200h4.800l4.700 1.600.500 2.800L12 19.800l-7.600-7.200z"/><path class="cheek" d="M4.400 12.600 8.600 15l3.400 4.800zM19.600 12.600 15.400 15 12 19.800z"/><path class="nose" d="M11.700 18.200h.6"/><g class="eyes"><path class="eye l" d="M8.700 11.700v1.600"/><path class="eye r" d="M15.300 11.700v1.600"/><path class="smile" d="M7.200 13.200l1.500-1.600 1.500 1.600M13.800 13.200l1.500-1.600 1.500 1.600"/></g></svg>Lorpbox</div>
+  <div class="brand"><svg viewBox="2 2 20 20" aria-hidden="true"><g class="ear el"><path class="fur" d="M4.400 4.200 9.600 8.200 4.400 12z"/><path class="inner" d="M5.200 6.500l2.900 2.300-2.900 1.800z"/></g><g class="ear er"><path class="fur" d="M19.600 4.200 14.400 8.200l5.200 3.800z"/><path class="inner" d="M18.800 6.500l-2.900 2.300 2.900 1.800z"/></g><path class="fur" d="M4.900 9.800 9.600 8.200h4.800l4.700 1.600.500 2.800L12 19.800l-7.600-7.200z"/><path class="cheek" d="M4.400 12.600 8.600 15l3.400 4.800zM19.600 12.600 15.400 15 12 19.800z"/><path class="nose" d="M11.700 18.200h.6"/><g class="eyes"><path class="eye l" d="M8.700 11.700v1.600"/><path class="eye r" d="M15.300 11.700v1.600"/><path class="smile" d="M7.200 13.200l1.500-1.600 1.500 1.600M13.800 13.200l1.500-1.600 1.500 1.600"/></g></svg>Lorpbox <small>%VERSION%</small></div>
   <nav role="tablist" aria-orientation="vertical">
     <button role="tab" data-tab="set" data-icon="set" aria-selected="true" title="Scaletta"><span>Scaletta</span></button>
     <button role="tab" data-tab="lib" data-icon="lib" aria-selected="false" title="Libreria"><span>Libreria</span><span id="lib-badge" class="badge" hidden></span></button>
@@ -22,6 +22,7 @@
     <button role="tab" data-tab="opt" data-icon="opt" aria-selected="false" title="Impostazioni"><span>Impostazioni</span></button>
   </nav>
   <div id="scan" class="scan" hidden><span id="scan-text"></span><progress id="scan-bar" max="1" value="0"></progress></div>
+  <div id="up" class="up" hidden><div class="say"><b id="up-text"></b><button type="button" id="up-news" class="link">Novità</button></div><button type="button" id="up-go" class="main" data-icon="redo" title="Riavvia e aggiorna"><span>Riavvia e aggiorna</span></button></div>
   <button id="live-on" data-icon="live" title="Finestra compatta sempre in primo piano, da affiancare al software DJ"><span>Live</span></button>
 </header>
 
@@ -36,6 +37,7 @@
     <p class="hint auto-only">BPM e ordine automatici in base a tonalità, forma d'onda e preferenze musicali.</p>
 
     <label class="row"><span>Durata del set</span><span class="unit"><input type="number" id="minutes" min="1" max="1440" value="60"> min</span></label>
+    <label class="row" id="from-row" hidden><span>Brani da</span><select id="from-list"></select></label>
 
     <div class="group manual-only">
       <div class="row"><span>BPM</span><span class="unit"><input type="number" id="bpm_min" step="any" min="0" max="10000" value="0" aria-label="BPM minimo"> – <input type="number" id="bpm_max" step="any" min="0" max="10000" value="10000" aria-label="BPM massimo"></span></div>
@@ -118,11 +120,13 @@
   <div class="pane">
     <div class="head"><div class="title"><h2>Libreria</h2><span id="lib-info" class="muted"></span></div>
       <label class="search"><input type="search" id="q" placeholder="Titolo, artista, 160, 5A" aria-label="Cerca"></label>
-      <select id="lib-show" aria-label="Mostra"><option value="songs">Brani</option><option value="new">Solo nuovi</option><option value="low">Qualità media e bassa</option><option value="ready">Copie migliori disponibili</option><option value="better">Qualità migliorata</option><option value="doubt">BPM incerto</option><option value="keys">Tonalità incerta</option><option value="copies">Duplicati</option><option value="fx">Effetti sonori</option><option value="liked">Mi piace</option></select>
+      <select id="lib-show" aria-label="Mostra"><option value="songs">Brani</option><option value="new">Solo nuovi</option><option value="low">Qualità media e bassa</option><option value="ready">Copie migliori disponibili</option><option value="better">Qualità migliorata</option><option value="doubt">BPM incerto</option><option value="keys">Tonalità incerta</option><option value="check">Genere da verificare</option><option value="copies">Duplicati</option><option value="fx">Effetti sonori</option><option value="liked">Mi piace</option><option value="guest" id="show-guest" hidden>Solo trascinati</option><optgroup id="lib-lists" hidden></optgroup></select>
+      <button id="list-open" class="quiet" data-mark="send" hidden>Apri come scaletta</button>
       <span class="split"></span>
       <button id="low-all" class="quiet" data-mark="better" hidden></button>
       <button id="trash-open" class="quiet" data-mark="trash" title="Cestino" aria-label="Cestino"></button>
       <button id="rescan" class="ico" data-icon="redo" title="Aggiorna la libreria dalle cartelle musicali" aria-label="Aggiorna libreria"></button></div>
+    <div id="guests" class="found guests" hidden></div>
     <div id="found" class="found" hidden></div>
     <div class="body scroll"><table id="lib"><thead><tr>
     <th></th><th data-sort="title"><button>Brano</button></th><th data-sort="genre"><button>Genere</button></th>
@@ -205,16 +209,23 @@
 </section>
 
 <section id="tab-opt" class="tab duo" hidden>
-  <div class="pane"><div class="head"><h2>Impostazioni</h2></div><div id="opt-nav" class="body menu"><button type="button" data-go="opt-shade" data-icon="shade"><span>Aspetto</span></button><button type="button" data-go="opt-folder" data-icon="folder"><span>Cartelle</span></button><button type="button" data-go="opt-get" data-icon="get"><span>Download</span></button><button type="button" data-go="opt-send" data-icon="send"><span>Esportazione</span></button><button type="button" data-go="opt-vol" data-icon="vol"><span>Ascolto</span></button><button type="button" data-go="opt-heart" data-icon="heart"><span>Preferenze musicali</span></button><button type="button" data-go="opt-head" data-icon="head"><span>ListenBrainz</span></button></div><div class="foot muted">Lorpbox %VERSION%</div></div>
+  <div class="pane"><div class="head"><h2>Impostazioni</h2></div><div id="opt-nav" class="body menu"><button type="button" data-go="opt-shade" data-icon="shade"><span>Aspetto</span></button><button type="button" data-go="opt-folder" data-icon="folder"><span>Cartelle</span></button><button type="button" data-go="opt-get" data-icon="get"><span>Download</span></button><button type="button" data-go="opt-send" data-icon="send"><span>Esportazione</span></button><button type="button" data-go="opt-vol" data-icon="vol"><span>Ascolto</span></button><button type="button" data-go="opt-heart" data-icon="heart"><span>Preferenze musicali</span></button><button type="button" data-go="opt-head" data-icon="head"><span>ListenBrainz</span></button><button type="button" data-go="opt-up" data-icon="redo"><span>Aggiornamenti</span></button></div><div class="foot muted">Lorpbox %VERSION%</div></div>
   <div class="pane"><div class="head"><div class="title"><h2 id="opt-title">Aspetto</h2></div><span class="grow"></span><button id="o-save" class="main" data-mark="save">Salva impostazioni</button></div>
   <div class="body sheet" id="opt-body">
   <div class="block set" id="opt-shade"><div><h2>Aspetto</h2><p class="hint">Chiaro o scuro</p></div><div class="fields">
     <label class="row"><span>Colori</span><select id="o-theme"><option value="auto">Come Windows</option><option value="light">Chiari</option><option value="dark">Scuri</option></select></label></div></div>
   <div class="block set" id="opt-folder"><div><h2>Cartelle</h2><p class="hint">Origine e destinazione dei file</p></div><div class="fields">
     <label class="stack"><span>Cartelle musicali (sola lettura), una per riga</span><textarea id="o-roots" rows="2" spellcheck="false"></textarea></label><button data-pick="o-roots" class="pick" data-mark="folder">Aggiungi cartella…</button>
-    <label class="stack"><span>Brani nuovi</span><input id="o-new" spellcheck="false"></label>
-    <label class="stack"><span>Versioni migliori</span><input id="o-better" spellcheck="false"></label>
-    <label class="stack"><span>Scalette esportate</span><input id="o-out" spellcheck="false"></label></div></div>
+    <div class="bar"><button type="button" id="o-dj" data-mark="folder">Importa da un altro software DJ…</button><span class="muted">Playlist, BPM, griglia, tonalità e punti cue di Rekordbox, Traktor e Serato</span></div>
+    <div class="stack"><label for="o-new">Brani nuovi</label><div class="bar"><input id="o-new" class="grow" spellcheck="false"><button type="button" data-browse="o-new">Sfoglia…</button><button type="button" data-seek="o-new">Cerca…</button></div></div>
+    <div class="stack"><label for="o-better">Versioni migliori</label><div class="bar"><input id="o-better" class="grow" spellcheck="false"><button type="button" data-browse="o-better">Sfoglia…</button><button type="button" data-seek="o-better">Cerca…</button></div></div>
+    <div class="stack"><label for="o-out">Scalette esportate</label><div class="bar"><input id="o-out" class="grow" spellcheck="false"><button type="button" data-browse="o-out">Sfoglia…</button><button type="button" data-seek="o-out">Cerca…</button></div></div>
+    <div class="stack"><label for="o-trash">Cestino</label><div class="bar"><input id="o-trash" class="grow" spellcheck="false"><button type="button" data-browse="o-trash">Sfoglia…</button><button type="button" data-seek="o-trash">Cerca…</button></div></div>
+    <label class="stack"><span>Nome della cartella dei brani senza genere</span><input id="o-unsorted" spellcheck="false"></label>
+    <label class="stack"><span>Struttura delle cartelle</span><select id="o-layout"><option value="{genre}/{artist}/{artist} - {title}">Genere / Artista / Artista - Titolo</option><option value="{genre}/{artist} - {title}">Genere / Artista - Titolo</option></select></label>
+    <p class="hint">Cambiare cartella o struttura vale per i brani nuovi: i file che ci sono già restano dove sono finché non li riordini.</p>
+    <div id="o-suggest" class="stack" hidden><span>Generi riconosciuti senza cartella: i brani aspettano tra quelli da ordinare</span><div id="o-suggested" class="bar wrap"></div></div>
+    <div class="bar"><button type="button" id="o-reorder" data-mark="folder">Riordina i brani nuovi…</button><button type="button" id="o-undo" data-mark="undo" hidden>Annulla l'ultimo riordino</button></div></div></div>
   <div class="block set" id="opt-get"><div><h2>Download</h2><p class="hint">Archiviazione e qualità</p></div><div class="fields">
     <label class="check"><input type="checkbox" id="o-sort"> Archivia automaticamente per genere i brani delle cartelle monitorate</label>
     <label class="check"><input type="checkbox" id="o-auto"> Sostituisci automaticamente i brani quando esiste una copia identica di qualità superiore (l'originale viene conservato e si può ripristinare)</label>
@@ -223,6 +234,11 @@
     <label class="stack"><span>Altre cartelle monitorate (iTunes, Beatport…), una per riga</span><textarea id="o-watch" rows="2" spellcheck="false"></textarea></label><button data-pick="o-watch" class="pick" data-mark="folder">Aggiungi cartella…</button>
     <label class="stack"><span>Percorso di Soulseek (vuoto: rilevamento automatico)</span><input id="o-slsk" spellcheck="false" placeholder="…\SoulseekQt\SoulseekQt.exe"></label>
     <div class="bar"><button id="o-engine" data-mark="redo">Aggiorna il downloader</button><span id="o-engine-info" class="muted">Da usare se i download da YouTube o SoundCloud non funzionano.</span></div>
+    <label class="stack"><span>Codice personale di Discogs (facoltativo, gratuito: riconosce meglio i sottogeneri)</span><input id="o-discogs" type="password" autocomplete="off" spellcheck="false" placeholder="discogs.com, Impostazioni, Sviluppatori, Genera token"></label>
+    <label class="stack"><span>Chiave di AcoustID (facoltativa, gratuita: riconosce i brani dal suono anche con il nome sbagliato)</span><input id="o-acoustid" type="password" autocomplete="off" spellcheck="false" placeholder="acoustid.org/new-application"></label>
+    <label class="stack"><span>Chiave di Last.fm (facoltativa, gratuita: etichette per i brani che gli altri non conoscono)</span><input id="o-lastfm" type="password" autocomplete="off" spellcheck="false" placeholder="last.fm/api/account/create, voce “API key”"></label>
+    <div class="bar"><button type="button" id="o-genres" data-mark="redo">Riclassifica i generi</button><span id="o-genres-info" class="muted">Ricalcola il genere dei brani archiviati dall'app. I generi scelti da te non cambiano e nessun file si sposta.</span></div>
+    <p class="hint">Lorpbox usa l'API di Discogs ma non è affiliato, sponsorizzato o approvato da Discogs.</p>
     <p class="hint">In Soulseek imposta come cartella dei download una delle cartelle monitorate. Lorpbox apre il programma e rileva i file completati. Ricerche e download si fanno in Soulseek, solo per brani che hai il diritto di scaricare.</p></div></div>
   <div class="block set" id="opt-send"><div><h2>Esportazione</h2><p class="hint">Formato e nomi dei file</p></div><div class="fields">
     <label class="row"><span>Formato</span><select id="o-format"></select></label>
@@ -235,6 +251,9 @@
   <div class="block set" id="opt-head"><div><h2>Cronologia ListenBrainz</h2><p class="hint">Facoltativo</p></div><div class="fields">
     <p class="hint">Servizio gratuito e open source che registra la cronologia di ascolto. Attivalo dal sito di ListenBrainz, poi inserisci qui il nome utente. Nessuna password richiesta.</p>
     <div class="bar"><input id="o-lb" placeholder="nome utente" aria-label="Nome utente ListenBrainz"><button id="lb-on">Attiva</button><button id="lb-off" hidden>Disattiva</button><span id="lb-info" class="muted"></span></div></div></div>
+  <div class="block set" id="opt-up"><div><h2>Aggiornamenti</h2><p class="hint">Lorpbox %VERSION%</p></div><div class="fields">
+    <label class="check"><input type="checkbox" id="o-update"> Cerca e scarica automaticamente le nuove versioni da GitHub, una volta al giorno (si installano solo quando premi “Riavvia e aggiorna”)</label>
+    <div class="bar"><button type="button" id="o-check" data-mark="redo">Controlla ora</button><span id="o-check-info" class="muted"></span></div></div></div>
   </div></div>
 </section>
 </main>
@@ -283,8 +302,40 @@
   <div class="actions"><button type="button" id="b-next">Brano successivo</button><button type="button" id="b-pick" data-mark="folder">Scegli un file…</button><button value="close">Chiudi</button></div></form></dialog>
 <dialog id="trash" class="wide"><form method="dialog"><h2>Cestino</h2><p class="hint" id="t-info"></p>
   <div id="t-list" class="list"></div><div class="actions"><div id="t-all" class="tools"></div><span class="grow"></span><button value="close">Chiudi</button></div></form></dialog>
+<dialog id="dj" class="wide"><form method="dialog"><h2>Importa da un altro software DJ</h2>
+  <p class="hint">Rekordbox: il file creato con “File, Esporta raccolta in formato xml”. Traktor: collection.nml, nella cartella Native Instruments dei Documenti. Serato: la cartella _Serato_, dentro Musica o nel disco dei brani. Si possono anche trascinare nella finestra. Lorpbox li legge soltanto: libreria e file restano come sono.</p>
+  <div class="bar"><button type="button" id="dj-file" data-mark="folder">Rekordbox o Traktor…</button><button type="button" id="dj-folder" data-mark="folder">Cartella di Serato…</button></div>
+  <progress id="dj-bar" hidden></progress><div id="dj-info" class="stack"></div><div id="dj-before" class="stack"></div>
+  <div class="actions"><button type="button" id="dj-go" class="main" hidden>Importa</button><span class="grow"></span><button value="close">Chiudi</button></div></form></dialog>
 <datalist id="all-genres"></datalist>
+<dialog id="setup" class="wide"><form method="dialog"><h2>Scegli le cartelle</h2>
+  <p class="hint">Le cartelle si creano solo dopo la conferma. Si possono cambiare in qualsiasi momento nelle Impostazioni.</p>
+  <div class="fields">
+    <label class="row"><span>Lingua</span><select id="u-lang"><option value="it">Italiano</option><option value="en">English</option></select></label>
+    <div class="stack"><label for="u-roots">La tua libreria musicale (sola lettura), una cartella per riga</label><div class="bar"><textarea id="u-roots" class="grow" rows="2" spellcheck="false"></textarea><button type="button" data-browse="u-roots">Sfoglia…</button></div></div>
+    <div class="stack"><label for="u-new_root">Brani nuovi</label><div class="bar"><input id="u-new_root" class="grow" spellcheck="false"><button type="button" data-browse="u-new_root">Sfoglia…</button><button type="button" data-seek="u-new_root">Cerca…</button></div></div>
+    <div class="stack"><label for="u-better_root">Versioni migliori</label><div class="bar"><input id="u-better_root" class="grow" spellcheck="false"><button type="button" data-browse="u-better_root">Sfoglia…</button><button type="button" data-seek="u-better_root">Cerca…</button></div></div>
+    <div class="stack"><label for="u-out_root">Scalette esportate</label><div class="bar"><input id="u-out_root" class="grow" spellcheck="false"><button type="button" data-browse="u-out_root">Sfoglia…</button><button type="button" data-seek="u-out_root">Cerca…</button></div></div>
+    <div class="stack"><label for="u-trash_root">Cestino</label><div class="bar"><input id="u-trash_root" class="grow" spellcheck="false"><button type="button" data-browse="u-trash_root">Sfoglia…</button><button type="button" data-seek="u-trash_root">Cerca…</button></div></div>
+    <label class="stack"><span>Nome della cartella dei brani senza genere</span><input id="u-unsorted" spellcheck="false"></label>
+    <label class="stack"><span>Struttura delle cartelle</span><select id="u-layout"><option value="{genre}/{artist}/{artist} - {title}">Genere / Artista / Artista - Titolo</option><option value="{genre}/{artist} - {title}">Genere / Artista - Titolo</option></select></label>
+    <div class="stack"><label for="u-data">Dati dell'app</label><div class="bar"><input id="u-data" class="grow" spellcheck="false"><button type="button" data-browse="u-data">Sfoglia…</button></div></div></div>
+  <div class="actions"><span id="u-note" class="muted grow"></span><button type="button" id="u-go" class="main">Conferma e inizia</button></div></form></dialog>
+<dialog id="reorder" class="wide"><form method="dialog"><h2>Riordina i brani nuovi</h2>
+  <div id="r-form"><p class="hint">Anteprima: finché non confermi non viene spostato niente. La libreria musicale resta in sola lettura.</p>
+  <div class="fields">
+    <div class="stack"><label for="r-dest">Riunisci tutto in</label><div class="bar"><input id="r-dest" class="grow" spellcheck="false"><button type="button" data-browse="r-dest">Sfoglia…</button><button type="button" data-seek="r-dest">Cerca…</button></div></div>
+    <div class="stack"><label for="r-from">Altre cartelle da riunire, una per riga</label><div class="bar"><textarea id="r-from" class="grow" rows="2" spellcheck="false"></textarea><button type="button" data-browse="r-from">Sfoglia…</button></div></div>
+    <div class="bar"><label class="check grow"><input type="checkbox" id="r-better"> Riordina anche le versioni migliori, nella loro cartella</label><button type="button" id="r-again" data-mark="redo">Aggiorna anteprima</button></div></div>
+  <div id="r-ask"><h3>Da decidere</h3><div id="r-groups" class="list"></div></div>
+  <details id="r-more"><summary>Altri generi</summary><div id="r-fine" class="list"></div></details>
+  <h3>Anteprima</h3><p id="r-info"></p><p id="r-warn" class="warn" hidden></p><div id="r-list" class="moves"></div></div>
+  <div id="r-work" hidden><progress id="r-bar" max="1" value="0"></progress><span id="r-now" class="muted"></span></div><div id="r-done"></div>
+  <div class="actions"><button type="button" id="r-save" data-mark="save">Salva anteprima</button><span class="grow"></span><button value="close">Chiudi</button><button type="button" id="r-go" class="main" disabled>Sposta</button></div></form></dialog>
+<dialog id="seek"><form method="dialog"><h2>Cerca una cartella</h2><input id="k-find" placeholder="Nome della cartella" aria-label="Nome della cartella" autocomplete="off"><div id="k-list" class="list"></div><div class="actions"><button value="close">Chiudi</button></div></form></dialog>
+<dialog id="ask"><form method="dialog"><h2 id="ask-title"></h2><p id="ask-text"></p><div class="actions"><button value="no" id="ask-no">Annulla</button><button value="yes" id="ask-yes" class="main"></button></div></form></dialog>
 <dialog id="grid" class="float"><form method="dialog"><h2>BPM e beatgrid</h2><div id="grid-body"></div><div class="actions"><button value="close">Chiudi</button></div></form></dialog>
+<div id="drop-here" class="drop-here" hidden><b>Rilascia per aprire la cartella</b><span>I brani restano in libreria finché Lorpbox è aperto. I file non vengono spostati né modificati.</span><span>Le librerie di Rekordbox, Traktor e Serato si importano.</span></div>
 <div id="toast" role="status" aria-live="polite"></div>
 <script src="english.js"></script>
 <script src="say.js"></script>
@@ -297,6 +348,8 @@
 <script src="get.js"></script>
 <script src="extra.js"></script>
 <script src="sizes.js"></script>
+<script src="folders.js"></script>
+<script src="djlib.js"></script>
 <script src="lang.js"></script>
 <script src="app.js"></script>
 </body>

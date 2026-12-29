@@ -25,14 +25,25 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           $setup = Get-Item uscita/*.exe
+          $sources = Get-Item uscita/*-sorgenti-*.zip
           $sha = (Get-FileHash $setup -Algorithm SHA256).Hash
           $notes = @(
             "DJ set planner for Windows 10 and 11 (64-bit). Interface in English and Italian."
             ""
+            "**New in 1.1**"
+            "- Import playlists, BPM, beatgrids, keys and cue points from rekordbox (XML), Traktor and Serato. Tested with sample libraries only: check the result on yours."
+            "- Drop a folder on the window to use its tracks until you close Lorpbox."
+            "- Much faster with thousands of tracks."
+            "- Genres recognized from the sound and from online labels, folders you choose yourself, and app updates from inside Lorpbox."
+            "- On first run after the update, Lorpbox reads your tracks again once. With a large library this takes a while, and some keys may change."
+            "- The app isn't signed, so Windows may still show a warning when you open the installer."
+            ""
             "**Install:** download ``$($setup.Name)`` below and open it. See the [installation guide](https://github.com/$env:GITHUB_REPOSITORY#installation)."
             ""
-            "**Update:** close Lorpbox and open the new installer. Your music, sets and data are kept."
+            "**Update:** from 1.1, press **Restart and update** in Lorpbox. From 1.0, close Lorpbox and open the new installer. Your music, sets and data are kept."
             ""
             "SHA-256: ``$sha``"
+            ""
+            "The ``-sorgenti-`` files are the source code of FFmpeg and fpcalc, which are included in the installer. You don't need them to use Lorpbox."
           ) -join "`n"
-          gh release create $env:GITHUB_REF_NAME $setup.FullName --latest --title "Lorpbox $($env:GITHUB_REF_NAME.TrimStart('v'))" --notes $notes
+          gh release create $env:GITHUB_REF_NAME $setup.FullName $sources.FullName --latest --title "Lorpbox $($env:GITHUB_REF_NAME.TrimStart('v'))" --notes $notes

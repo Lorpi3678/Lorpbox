@@ -6,8 +6,10 @@ import urllib.parse
 
 import discover
 import exporter
+import folders
 import upgrade
 from analysis import NO_WINDOW, ffmpeg_exe
+from genres import vague
 from library import EXTS, TRACK_NO, read_meta
 
 VIDEO = {".mp4", ".m4v", ".mov", ".mkv", ".webm", ".avi", ".wmv", ".flv", ".ts", ".mpg", ".mpeg", ".3gp", ".mka", ".weba", ".m4b", ".ac3"}
@@ -43,8 +45,8 @@ def look(path):
             "genre": meta["tag_genre"]}
 
 
-def run(src, folder, artist, title, genre, kind, codec=None):
-    """Crea il brano in `folder`. Se il formato e gia quello giusto si copia, senza comprimere una seconda volta."""
+def run(src, folder, artist, title, genre, kind, codec=None, lib=None):
+    """Crea il brano in `folder`; con `lib` nella cartella del suo genere e artista. Se il formato e gia quello giusto si copia, senza comprimere una seconda volta."""
     artist, title = artist.strip(), title.strip()
     if not title:
         raise ValueError("Inserisci il titolo.")
@@ -52,12 +54,12 @@ def run(src, folder, artist, title, genre, kind, codec=None):
         raise ValueError("Formato non valido.")
     ext = os.path.splitext(src)[1].lower()
     same = ext == "." + kind or kind == "aiff" and ext == ".aif"
-    target = os.path.join(folder, discover.safe_name(genre or "Da ordinare", 60))
+    target, name = folders.spot(lib, folder, genre, artist, title) if lib else (folder, discover.safe_name(f"{artist} - {title}" if artist else title))
     os.makedirs(target, exist_ok=True)
     out = "." + kind
-    path = discover.free_path(target, discover.safe_name(f"{artist} - {title}" if artist else title), out)
+    path = discover.free_path(target, name, out)
     part = path + ".parziale" + out
-    tags = ["-metadata", "title=" + title, "-metadata", "artist=" + artist, "-metadata", "genre=" + (genre or ""), "-metadata", "comment="]
+    tags = ["-metadata", "title=" + title, "-metadata", "artist=" + artist, "-metadata", "genre=" + ("" if vague(genre) else genre), "-metadata", "comment="]
     codec = ["-c:a", "copy", *(["-id3v2_version", "3"] if kind == "mp3" else ["-write_id3v2", "1"] if kind == "aiff" else [])] if same else codec or exporter.CODEC[kind]
     try:
         p = subprocess.run([ffmpeg_exe(), "-v", "error", "-nostdin", "-y", "-i", src, "-map", "0:a:0", "-vn", *tags, *codec, part],

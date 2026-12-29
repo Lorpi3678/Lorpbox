@@ -12,6 +12,11 @@ async function api(name, body = {}) {
     r = await fetch("/api/" + name, { method: "POST", headers: { "X-Token": TOKEN }, body: JSON.stringify(body) });
   } catch { throw new Error(say("L'app non risponde: chiudila e riaprila.")); }
   const data = await r.json().catch(() => ({ error: say("Risposta non valida") }));
+  if (data.new_genre) {                                    // finche non confermi, sul disco e nei dati non cambia niente
+    const yes = await ask(say("Creare la cartella “{genre}”?", { genre: data.new_genre }), say("Questo genere non ha ancora una cartella. Se annulli non cambia niente."), say("Crea cartella"));
+    if (yes) return api(name, { ...body, genre_ok: [...(body.genre_ok || []), data.new_genre] });
+    throw new Error(say("Cartella non creata: non è cambiato niente."));
+  }
   if (!r.ok) throw new Error(data.error || say("Errore"));
   return data;
 }
@@ -54,6 +59,11 @@ function toast(text, bad = false) {
   const t = $("toast"); t.textContent = text; t.className = "on" + (bad ? " err" : "");
   clearTimeout(toastTimer); toastTimer = setTimeout(() => (t.className = ""), bad ? 6000 : 3000);
 }
+/** Una domanda prima di fare qualcosa: torna true solo se confermi. */
+const ask = (title, text, yes) => new Promise((done) => {
+  const box = $("ask"); $("ask-title").textContent = title; $("ask-text").textContent = text; $("ask-yes").textContent = yes;
+  box.returnValue = ""; box.onclose = () => done(box.returnValue === "yes"); box.showModal(); $("ask-no").focus();
+});
 const guard = (fn) => async (...a) => { try { return await fn(...a); } catch (e) { toast(e.message, true); } };
 async function busy(btn, fn) { btn.disabled = true; try { return await fn(); } finally { btn.disabled = false; } }
 const clock = (s) => { s = Math.max(0, Math.floor(s || 0)); const h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60), x = String(s % 60).padStart(2, "0"); return h ? `${h}:${String(m).padStart(2, "0")}:${x}` : `${m}:${x}`; };
@@ -199,6 +209,7 @@ function drawWave(canvas, data, opt = {}) {
   }
   g.globalAlpha = 1;
   for (const [at, kind] of opt.cues || []) if (kind === "drop") { const x = at / d * w; g.fillStyle = BAND[2]; g.beginPath(); g.moveTo(x - 4, 0); g.lineTo(x + 4, 0); g.lineTo(x, 6); g.fill(); }
+  for (const [at, , , , color] of opt.hot || []) { const x = at / d * w; g.fillStyle = color || BAND[3]; g.beginPath(); g.moveTo(x - 4, h); g.lineTo(x + 4, h); g.lineTo(x, h - 6); g.fill(); }
   if (opt.pos !== undefined) { g.fillStyle = BAND[2]; g.fillRect(opt.pos / d * w - 1, 0, 2, h); }
 }
 function bars(g, w, h, data, opt) {

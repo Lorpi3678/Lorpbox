@@ -27,6 +27,12 @@ Every track gets its BPM, Camelot key, energy and audio quality. Quality is meas
   <img alt="The library sorted by BPM, with key, energy, quality, length and size of each track" src="docs/library-light.png" width="100%">
 </picture>
 
+### Start from the library you already have
+
+- **Import from other DJ software**: playlists, BPM, beatgrids, keys and cue points from rekordbox (exported XML), Traktor (`collection.nml`) and Serato (`_Serato_` folder). Lorpbox only reads those files. This is new in 1.1 and has been tested with sample libraries only, so check the result on yours.
+- **Drop a folder on the window** to use its tracks right away. They leave the library when you close Lorpbox, and the files are not moved or changed.
+- **Large libraries**: tested with 10,000 tracks.
+
 ### Hear the transition first
 
 Start from any track to see what mixes well with it, best match first, with the BPM difference and the key relation. The preview plays both tracks together, beat on beat.
@@ -48,7 +54,7 @@ Export a numbered folder, an M3U8 playlist, a rekordbox file or one continuous m
 
 ### Find and add music
 
-- **Downloads**: add tracks from a link or a search, sort new files by genre, convert audio and video files.
+- **Downloads**: download tracks and playlists from YouTube and SoundCloud with [yt-dlp](https://github.com/yt-dlp/yt-dlp), sort new files by genre, convert audio and video files. Read [Downloads and copyright](#downloads-and-copyright) first.
 - **Discover**: charts by genre, new releases, suggested artists, Creative Commons music and a wishlist.
 - **Loops**: drums, bass and melody generated in the BPM and key of a track.
 
@@ -60,20 +66,33 @@ You need about 1 GB of free space. No administrator rights, Python or other soft
 
 1. Open the **[latest release](../../releases/latest)** and download `Lorpbox-Setup-….exe`.
 2. Open the file. If **Windows protected your PC** appears, select **More info**, then **Run anyway**. Windows shows this because the installer has no paid code-signing certificate. You can [verify the file](#verify-the-download) first.
-3. Keep the suggested folder or choose another one with **Browse…** The app, downloaded music and data are all stored there.
+3. Keep the suggested folder or choose another one with **Browse…** Only the app goes there: you choose the folders for music and data on first run.
 4. Select **Install**, then **Open Lorpbox**.
 
 The installer and the app are in Italian on Italian Windows and in English everywhere else. To change the app language, open **Language** (**Lingua** in Italian).
 
 ### First run
 
-1. In **Settings → Folders**, add your music folder. Your files are only read. The one exception is a track you move to the app's trash, which is moved out of the folder.
+1. Choose your folders: your music library, new tracks, upgraded tracks, exported sets, downloads, trash and app data. Every name and path is a suggestion you can change, and nothing is created until you confirm. Your library is only read. The one exception is a track you move to the app's trash, which is moved out of the folder.
 2. Wait for the analysis to finish. The sidebar shows the progress.
 3. In **Set**, choose length, BPM and curve, then select **Create set**.
 
+### Folders
+
+New tracks are saved as `Genre/Artist/Artist - Title.mp3`. In **Settings → Folders** you can remove the artist level, rename the folder for tracks without a genre and change any path.
+
+- Lorpbox uses the genre folders you already have and recognizes other spellings, such as `DnB` for Drum & Bass. It asks before creating a folder for a new genre.
+- Changing the app language never renames or moves an existing folder.
+- **Reorganize new tracks…** brings several folders into one. It shows a full preview, moves nothing until you confirm and can be undone.
+- App data is in `%APPDATA%\Lorpbox` unless you choose another folder. Installations from version 1.0 keep their data next to the app.
+
 ### Update
 
-Close Lorpbox, then download and open the new installer. It finds the existing folder and replaces only the program. Music, sets and data are kept.
+From version 1.1, Lorpbox checks GitHub for a new version when it opens and once a day, and downloads it in the background. When it is ready, **Restart and update** appears in the sidebar; nothing is installed until you press it. The new version is tried on a copy of your library first, and the current one stays if it doesn't open. Turn this off, or check yourself, in **Settings → Updates**.
+
+To update by hand (needed once from 1.0), close Lorpbox, then download and open the new installer. It finds the existing folder and replaces only the program.
+
+Music, sets and data are kept either way.
 
 ### Uninstall
 
@@ -93,20 +112,27 @@ Go to **Windows Settings → Apps → Lorpbox → Uninstall**, or run `Disinstal
 Each release lists the SHA-256 hash of its installer. Compare it with the output of this PowerShell command:
 
 ```powershell
-Get-FileHash .\Lorpbox-Setup-1.0.exe
+Get-FileHash .\Lorpbox-Setup-1.1.exe
 ```
 
 ### Silent install
 
 ```powershell
-.\Lorpbox-Setup-1.0.exe /silenzioso /cartella="D:\Lorpbox"
+.\Lorpbox-Setup-1.1.exe /silenzioso /cartella="D:\Lorpbox"
 ```
 
-## Privacy and responsible use
+## Privacy
 
-Music, data and preferences stay on your computer. The app goes online only to look up genres, artwork, charts and new releases, and to search for and download tracks. ListenBrainz history is used only if you enter your username.
+Music, data and preferences stay on your computer. The app goes online only to look up genres, artwork, charts and new releases, to search for and download tracks, and to check GitHub for app updates (this can be turned off). ListenBrainz history is used only if you enter your username.
 
-Download only music you have the right to download, and follow copyright law and the terms of each site. Lorpbox does not use accounts, does not bypass protections and does not access Spotify audio.
+## Downloads and copyright
+
+Downloads from YouTube and SoundCloud are carried out by **[yt-dlp](https://github.com/yt-dlp/yt-dlp)**, an open source project developed by its own authors and included in the installer without changes. The search, the queue and the choice of the version to download are part of Lorpbox. Lorpbox is not affiliated with or endorsed by yt-dlp, YouTube, SoundCloud or Spotify.
+
+- The terms of YouTube and SoundCloud do not allow downloads without permission. Download only music you have the right to download, such as your own tracks or music released under a free license. You are responsible for how you use this feature.
+- Links to Spotify are used only to read the titles, which are then searched for on YouTube and SoundCloud. Lorpbox does not download audio from Spotify.
+- Lorpbox does not use your accounts and does not download DRM-protected tracks.
+- Lorpbox does not host or distribute any music.
 
 ## Development
 
@@ -120,7 +146,7 @@ strumenti\venv\Scripts\pip install -r strumenti\requirements.txt
 strumenti\venv\Scripts\python app\main.py
 ```
 
-Build the installer (output in `uscita`):
+Build the installer (output in `uscita`). The first time it also downloads the source code of FFmpeg and compiles it:
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File strumenti\installatore.ps1

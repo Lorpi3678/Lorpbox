@@ -4,7 +4,7 @@ const NUMS = ["minutes", "bpm_min", "bpm_max", "play_min", "play_max", "transiti
 function params() {
   const p = { auto: $("controls").classList.contains("auto"), curve: S.curve, genres: [...S.genres], full_tracks: $("full_tracks").checked,
     half_double: $("half_double").checked, new_pct: $("new_any").checked ? null : +$("new_pct").value, key_mode: $("key_mode").value,
-    start_key: $("start_key").value, min_quality: $("min_quality").value, excluded: S.excluded, seed: S.seed };
+    start_key: $("start_key").value, min_quality: $("min_quality").value, excluded: S.excluded, seed: S.seed, list: +$("from-list").value || null };
   for (const k of NUMS) p[k] = Math.min(+$(k).max, Math.max(+$(k).min, +($(k).value || $(k).defaultValue) || 0));
   if (p.bpm_min > p.bpm_max) [p.bpm_min, p.bpm_max] = [p.bpm_max, p.bpm_min];
   if (p.auto) Object.assign(p, { bpm_min: 0, bpm_max: 10000, key_mode: "auto", curve: [0, .3, .2, .6, .5, .85, 1], max_pitch: 6, start_key: "", min_quality: "bassa", half_double: false });
@@ -16,6 +16,7 @@ function restore(p) {
   for (const k of ["full_tracks", "half_double"]) $(k).checked = !!p[k];
   for (const k of ["key_mode", "start_key", "min_quality"]) if (p[k] !== undefined) $(k).value = p[k];
   $("new_any").checked = p.new_pct === null || p.new_pct === undefined; if (!$("new_any").checked) $("new_pct").value = p.new_pct;
+  $("from-list").value = p.list || ""; if (!$("from-list").value) $("from-list").value = "";
   S.genres = new Set(p.genres || []); if (p.ui_curve) S.curve = [...p.ui_curve]; if (p.preset) $("curve-preset").value = p.preset;
   document.querySelector(`input[name=mode][value=${p.auto ? "auto" : "manual"}]`).checked = true;
   syncControls();
@@ -93,7 +94,7 @@ function formats(value, first, onchange) {
   s.value = value || (first ? "" : "auto"); return s;
 }
 async function vote(id, v) {
-  const t = T(id); t.vote = t.vote === v ? 0 : v; await api("edit", { id, changes: { vote: t.vote } }); return t.vote;
+  const next = T(id).vote === v ? 0 : v; await api("edit", { id, changes: { vote: next } }); return (T(id).vote = next);
 }
 function voteButtons(id, after) {
   const t = T(id); const mk = (v, name, label) => ico(name, label, guard(async () => { await vote(id, v); after(); }), t.vote === v);
@@ -191,34 +192,46 @@ function dragStart(e, from) {
   grip.addEventListener("pointermove", move); grip.addEventListener("pointerup", done); grip.addEventListener("pointercancel", done); step();
 }
 function drawSets() {
-  $("sets").replaceChildren(el("option", { value: "" }, S.sets.length ? say("Scalette salvate") : say("Nessuna salvata")), ...S.sets.map((s) => el("option", { value: s.id }, s.name))); $("sets").value = S.setId || ""; $("set-del").hidden = !S.setId;
+  $("sets").replaceChildren(el("option", { value: "" }, S.sets.some((s) => !s.body.list) ? say("Scalette salvate") : say("Nessuna salvata")), ...S.sets.filter((s) => !s.body.list).map((s) => el("option", { value: s.id }, s.name))); $("sets").value = S.setId || ""; $("set-del").hidden = !S.setId; drawLists();
 }
 
 // ---------- libreria ----------
 const COMPARE = new Intl.Collator(LANG, { numeric: true });
+const squash = (s) => plain(s).replace(/[^\p{L}\p{N}]+/gu, "");
+/** Se la ricerca e il nome di un genere ("hard-techno", "schranz") valgono solo i brani di quel genere, non chi ha quella parola nel titolo. */
+function byGenre(text) {
+  const typed = squash(text); if (!typed) return null;
+  const want = S.aliases[typed] || [...new Set([...S.tracks.values()].map((t) => t.genre))].find((g) => squash(g) === typed || squash(genreName(g)) === typed); if (!want) return null;
+  const real = (g) => S.aliases[squash(g)] || g, fits = (g) => g === want || real(g) === want || (!S.aliases[squash(g)] && g.split(/\s*[&/,]\s*/).some((p) => real(p) === want));
+  const list = new Set([...S.tracks.values()].map((t) => t.genre).filter(fits)); return list.size ? list : null;
+}
+/** Dove si cerca: scritto una volta sola, finche il brano non cambia. */
+const hay = (t) => t.hay ??= plain(`${t.title} ${t.artist} ${t.genre} ${genreName(t.genre)} ${t.camelot} ${Math.round(t.bpm || 0)}`);
 function libList() {
+  const only = byGenre($("q").value);
   const words = plain($("q").value).split(/\s+/).filter(Boolean), g = S.libGenre, show = $("lib-show").value;
-  const list = [...S.tracks.values()].filter((t) => (!g || t.genre === g) && (show === "fx" ? t.is_fx : show === "songs" ? !t.is_fx : show === "new" ? t.is_new : show === "low" ? improvable(t) : show === "ready" ? B.found.some((r) => r.id === t.id) : show === "better" ? !!t.instead_of : show === "doubt" ? !t.is_fx && t.bpm_conf < .6 && !t.fixed_bpm : show === "keys" ? !t.is_fx && t.key_conf < .15 && !t.fixed_key : show === "copies" ? t.copies > 1 : t.vote > 0)
-    && words.every((w) => plain(`${t.title} ${t.artist} ${t.genre} ${genreName(t.genre)} ${t.camelot} ${Math.round(t.bpm || 0)}`).includes(w)));
+  const mine = LISTS.get(listNow()), list = [...S.tracks.values()].filter((t) => (!g || t.genre === g) && (mine ? mine.has(t.id) || mine.has(t.instead_of) : show === "fx" ? t.is_fx : show === "songs" ? !t.is_fx : show === "new" ? t.is_new : show === "low" ? improvable(t) : show === "ready" ? B.found.some((r) => r.id === t.id) : show === "better" ? !!t.instead_of : show === "doubt" ? !t.is_fx && t.bpm_conf < .6 && !t.fixed_bpm : show === "check" ? t.genre === "To Check" : show === "keys" ? !t.is_fx && t.key_conf < .15 && !t.fixed_key : show === "copies" ? t.copies > 1 : show === "guest" ? t.guest : t.vote > 0)
+    && (only ? only.has(t.genre) : words.every((w) => hay(t).includes(w))));
   if (show === "copies") return list.sort((a, b) => COMPARE.compare(a.same_as, b.same_as) || b.cutoff - a.cutoff);
   const [k, d] = S.sort; return list.sort((a, b) => d * (typeof a[k] === "number" || typeof b[k] === "number" ? (a[k] ?? -1) - (b[k] ?? -1) : k === "genre" ? COMPARE.compare(genreName(a[k] || ""), genreName(b[k] || "")) : COMPARE.compare(a[k] || "", b[k] || "")) || COMPARE.compare(a.artist, b.artist));
 }
 function drawLib() {
-  const list = libList(), inSet = new Set(S.rows.map((r) => r.id)); drawLow();
+  const list = libList(), inSet = new Set(S.rows.map((r) => r.id)); drawLow(); $("list-open").hidden = !listNow();
   $("lib-info").textContent = `${many(list.length, "1 brano", "{n} brani")}, ${mb(list.reduce((s, t) => s + t.size, 0))}`; $("more").hidden = list.length <= S.shown;
   document.querySelectorAll("#lib th[data-sort]").forEach((th) => th.dataset.sort === S.sort[0] ? th.setAttribute("aria-sort", S.sort[1] > 0 ? "ascending" : "descending") : th.removeAttribute("aria-sort"));
   $("lib").tBodies[0].replaceChildren(...list.slice(0, S.shown).map((t) => {
-    if (t.error) return el("tr", {}, el("td"), el("td", { colSpan: 9 }, el("div", { class: "name" }, el("b", {}, t.title), el("span", { class: "q-bassa" }, say("Non leggibile: {why}", { why: t.error })))), el("td", {}, el("div", { class: "tools" }, bin(t))));
+    if (t.error) return el("tr", {}, el("td"), el("td", { colSpan: 9 }, el("div", { class: "name" }, el("b", {}, t.title), el("span", { class: "q-bassa" }, say("Non leggibile: {why}", { why: t.error })))), el("td", {}, el("div", { class: "tools" }, !t.guest && bin(t))));
     const edit = guard((c) => fix(t.id, { changes: c }));
     const bpm = el("input", { class: "cell", value: num(t.bpm), "aria-label": say("BPM di {title}", { title: t.title }), onchange: (e) => { const v = parseFloat(e.target.value.replace(",", ".")); v > 0 ? edit({ bpm: v }) : drawLib(); } });
     const doubt = t.bpm_conf < .6 && !t.fixed_bpm;
-    return el("tr", {}, el("td", {}, art(t.id, () => playSingle(t.id))), el("td", {}, el("div", { class: "name" }, el("b", { title: t.title }, t.title), el("span", {}, t.is_new && el("i", { class: "new" }, say("nuovo")), t.artist || say("Artista sconosciuto")))), el("td", {}, el("input", { class: "cell genre-in", list: "all-genres", value: genreName(t.genre), title: say("Cambia genere"), "aria-label": say("Genere di {title}", { title: t.title }), onchange: (e) => edit({ genre: genreValue(e.target.value.trim()) || null }).then(drawGenres) })),
+    return el("tr", {}, el("td", {}, art(t.id, () => playSingle(t.id))), el("td", {}, el("div", { class: "name" }, el("b", { title: t.title }, t.title), el("span", {}, t.is_new && el("i", { class: "new" }, say("nuovo")), t.artist || say("Artista sconosciuto")))), el("td", {}, el("input", { class: "cell genre-in", list: "all-genres", value: genreName(t.genre), title: say("Cambia genere"), "aria-label": say("Genere di {title}", { title: t.title }), onchange: (e) => edit({ genre: genreValue(e.target.value.trim()) || null }).then(drawGenres) }),
+        t.genre === "To Check" && t.genre_alts?.length > 0 && el("div", { class: "alts" }, el("span", { class: "doubt", title: say("Generi più probabili: {list}", { list: t.genre_alts.map(genreName).join(", ") }) }, `${genreName(t.genre_alts[0])}?`), t.genre_alts.map((g) => el("button", { class: "half", title: say("Imposta il genere {genre}", { genre: genreName(g) }), onclick: () => edit({ genre: g }).then(drawGenres) }, genreName(g))))),
       el("td", {}, bpm, (doubt || t.bpm_parts?.length > 0) && el("div", { class: "alts" }, el("span", { class: "doubt", title: [doubt && say("BPM incerto: verifica e correggi"), t.bpm_parts?.length && say("BPM variabile: {list}", { list: t.bpm_parts.map(([s, v]) => say("{bpm} da {time}", { bpm: num(v), time: clock(s) })).join(", ") })].filter(Boolean).join(". ") }, doubt ? say("incerto") : say("cambia")), doubt && (t.bpm_alts?.length ? t.bpm_alts : [t.bpm / 2, t.bpm * 2]).slice(0, 2).map((v) => el("button", { class: "half", title: say("Usa {bpm} BPM", { bpm: num(v) }), onclick: () => edit({ bpm: v }) }, String(Math.round(v)))))),
       el("td", {}, el("input", { class: "cell key key-in " + (keyParts(t.camelot)?.[2].toLowerCase() || "none"), style: `--h:${hue(+(keyParts(t.camelot)?.[1] || 0))}`, value: t.camelot || "", placeholder: "–", "aria-label": say("Tonalità di {title}", { title: t.title }), title: say("Modifica, es. 5A"), onchange: (e) => edit({ camelot: e.target.value.trim().toUpperCase() }).then(drawLib) }), t.key_conf < .15 && !t.fixed_key && el("span", { class: "doubt", title: say("Tonalità incerta. Alternativa: {keys}", { keys: (t.key_alts || []).join(", ") }) }, say("incerta"))),
       el("td", { title: say("{n} su 10", { n: num(t.energy) }) }, el("span", { class: "meter" }, el("i", { style: `width:${Math.round(t.energy) * 10}%` }))),
       qualityCell(t),
       el("td", { class: "muted" }, clock(t.duration)), el("td", { class: "muted size" }, kg(t.size)), el("td", {}, el("div", { class: "tools" }, ...voteButtons(t.id, drawLib))),
-      el("td", {}, el("div", { class: "tools" }, ico("mix", say("Brani compatibili"), () => openMatch(t.id)), ico("plus", inSet.has(t.id) ? say("Già in scaletta: aggiungi di nuovo") : say("Aggiungi alla scaletta"), guard(async () => { await change(() => S.rows.push({ id: t.id })); api("event", { id: t.id, kind: "added" }); toast(say("Aggiunto: {title}", { title: t.title })); })), bin(t))));
+      el("td", {}, el("div", { class: "tools" }, ico("mix", say("Brani compatibili"), () => openMatch(t.id)), ico("plus", inSet.has(t.id) ? say("Già in scaletta: aggiungi di nuovo") : say("Aggiungi alla scaletta"), guard(async () => { await change(() => S.rows.push({ id: t.id })); api("event", { id: t.id, kind: "added" }); toast(say("Aggiunto: {title}", { title: t.title })); })), !t.guest && bin(t))));
   }));
 }
 const bin = (t) => ico("trash", say("Sposta nel cestino"), (e) => toTrash(t.id, e.currentTarget));
@@ -228,7 +241,7 @@ const M = { id: null, rows: [], ticket: 0 };
 function openMatch(id) { if (id !== M.id) { leavePair(); M.rows = []; } M.id = id; tab("mix"); return loadMatch(); }
 function drawPick() {
   const words = plain($("m-q").value).split(/\s+/).filter(Boolean);
-  const list = [...S.tracks.values()].filter((t) => !t.is_fx && !t.error && words.every((w) => plain(`${t.title} ${t.artist} ${t.genre} ${genreName(t.genre)} ${t.camelot} ${Math.round(t.bpm || 0)}`).includes(w))).sort((a, b) => COMPARE.compare(a.artist, b.artist) || COMPARE.compare(a.title, b.title));
+  const only = byGenre($("m-q").value), list = [...S.tracks.values()].filter((t) => !t.is_fx && !t.error && (only ? only.has(t.genre) : words.every((w) => hay(t).includes(w)))).sort((a, b) => COMPARE.compare(a.artist, b.artist) || COMPARE.compare(a.title, b.title));
   $("m-list").replaceChildren(...list.slice(0, 200).map((t) => el("button", { type: "button", class: "pickrow", "aria-pressed": String(t.id === M.id), onclick: guard(() => openMatch(t.id)) }, cover(t.id), el("span", { class: "name" }, el("b", {}, t.title), el("span", {}, t.artist || say("Artista sconosciuto"))), el("span", { class: "bpm" }, num(t.bpm)), keyBadge(t.camelot))));
 }
 const loadMatch = guard(async () => {
@@ -312,7 +325,7 @@ async function searchFree(page) {
 async function wholeAlbum(b, it, genre) {
   if (b.stop) { b.stop(); return; }
   const via = $("free-via").value, text = say("Tutto l'album");
-  if (via !== "app") { await busy(b, () => api("free-album", { id: it.id, via, genre })); if (via === "qbittorrent") toast(say("Inviato a qBittorrent. Al termine l'album compare in Download. Se il download non si completa, seleziona Lorpbox.")); return; }
+  if (via !== "app") { await busy(b, () => api("free-album", { id: it.id, via, genre })); if (via === "qbittorrent") toast(say("Inviato a qBittorrent. Al termine i brani arrivano in libreria. Se il download non si completa, seleziona Lorpbox.")); return; }
   const { tracks } = await busy(b, () => api("free-tracks", { id: it.id })); it.got ||= new Set();
   const todo = tracks.filter((t) => !it.got.has(t.file)); let on = true, bad = 0; albums++; b.stop = () => { on = false; b.textContent = say("Interruzione in corso…"); };
   for (const t of todo) {
@@ -323,7 +336,7 @@ async function wholeAlbum(b, it, genre) {
   toast(!tracks.length ? say("Nessun MP3 in questo album.") : say("{n} brani su {total} scaricati", { n: it.got.size, total: tracks.length }) + (bad ? say(". Riprova più tardi per gli altri.") : ""), !!bad);
 }
 const rowItem = (i) => ({ path: i.value, genre: genreValue(i.closest(".entry").querySelector(".genre").value.trim()) });
-/** Copia i file scelti tra i brani nuovi: gli originali restano nella cartella dei download. */
+/** Copia i file scelti tra i brani nuovi: gli originali restano nelle cartelle monitorate. */
 const takeIn = (button, items) => busy(button, async () => {
   const r = await api("import", { items }); S.wanted = r.wanted; drawWanted(); toast(many(r.count, "1 brano importato", "{n} brani importati")); await watch(); await loadDownloads();
 });
@@ -350,7 +363,7 @@ async function loadDownloads() {
   const news = fresh.filter((f) => f.wanted || days(f) < 3).length; $("dl-import").hidden = !fresh.length; $("dl-badge").hidden = !news; $("dl-badge").textContent = news;
   if (fresh.some((f) => f.better_for)) findBetter(); else if (B.found.length) { B.found = []; drawFound(); }
   $("dl-info").textContent = old ? say("{n} già in libreria", { n: old }) : "";
-  const rows = fresh.map((f) => [f, el("div", { class: "entry" }, el("label", { class: "check name" }, el("input", { type: "checkbox", value: f.path, checked: !!f.wanted && !f.better_for }), f.name, el("small", {}, ` ${mb(f.size)}`), f.wanted ? el("span", { class: "good" }, say(" in wishlist")) : ""), el("span", { class: "dl-q muted" }), f.better_for && T(f.better_for.id) ? el("button", { type: "button", title: say("Confronta con il brano in libreria"), onclick: () => openBetter(f.better_for.id) }, say("Confronta con “{title}”", { title: f.better_for.title.slice(0, 28) })) : "", el("input", { list: "free-list", class: "genre", value: genreName(f.genre), placeholder: genreName("Da ordinare"), "aria-label": say("Genere di {title}", { title: f.name }) }), el("button", { type: "button", class: "take", title: say("Copia il file in libreria; l'originale viene conservato"), onclick: (e) => guard(() => takeIn(e.target, [rowItem(e.target.closest(".entry").querySelector("input[type=checkbox]"))]))() }, say("Importa")))]);
+  const rows = fresh.map((f) => [f, el("div", { class: "entry" }, el("label", { class: "check name" }, el("input", { type: "checkbox", value: f.path, checked: !!f.wanted && !f.better_for }), f.name, el("small", {}, ` ${mb(f.size)}`), f.wanted ? el("span", { class: "good" }, say(" in wishlist")) : ""), el("span", { class: "dl-q muted" }), f.better_for && T(f.better_for.id) ? el("button", { type: "button", title: say("Confronta con il brano in libreria"), onclick: () => openBetter(f.better_for.id) }, say("Confronta con “{title}”", { title: f.better_for.title.slice(0, 28) })) : "", el("input", { list: "free-list", class: "genre", value: genreName(f.genre), placeholder: genreName("To Sort"), "aria-label": say("Genere di {title}", { title: f.name }) }), el("button", { type: "button", class: "take", title: say("Copia il file in libreria; l'originale viene conservato"), onclick: (e) => guard(() => takeIn(e.target, [rowItem(e.target.closest(".entry").querySelector("input[type=checkbox]"))]))() }, say("Importa")))]);
   const mine = new Map([...$("dl").querySelectorAll(".entry")].map((n) => [n.querySelector("input[type=checkbox]"), n.querySelector(".genre")]).filter(([c]) => c).map(([c, g]) => [c.value, [c, g]]));
   for (const [f, row] of rows) if (mine.has(f.path)) {         // cio che hai spuntato o scritto a mano resta
     const [c, g] = mine.get(f.path); if (c.checked !== c.was || c.touched) { const box = row.querySelector("input[type=checkbox]"); box.checked = c.checked; box.touched = true; } if (g.touched || g.value !== g.was) { const box = row.querySelector(".genre"); box.value = g.value; box.touched = true; }
@@ -361,13 +374,19 @@ async function loadDownloads() {
 
 // ---------- stato e avvio ----------
 const MINE = [["La mia scaletta", ENGLISH["La mia scaletta"]][LANG === "it" ? 1 : 0]];      // il nome che c'e finche non ne scegli uno: cambia con la lingua
+/** Con migliaia di brani il server manda solo quelli cambiati da `S.stamp`; se nel frattempo ha risposto a qualcun altro, si riparte da tutti. */
+async function state() {
+  let s = await api("state", { have: S.stamp }); if (!s.whole && s.stamp !== S.stamp + 1) s = await api("state");
+  if (s.whole) S.tracks = new Map(); for (const id of s.gone || []) S.tracks.delete(id); for (const t of s.tracks) S.tracks.set(t.id, t);
+  S.stamp = s.stamp; return s;
+}
 async function load(first) {
-  const s = await api("state"); S.tracks = new Map(s.tracks.map((t) => [t.id, t])); S.settings = s.settings; if (first) loadWidths(s.settings.widths); S.sets = s.sets; S.desktop = s.desktop; S.taste = s.taste; S.listens = s.listens; S.wanted = s.wanted; S.offers = s.offers; S.catalogue = s.genres; drawTrashCount(s.trash); if (s.expired.length) toast(many(s.expired.length, "Eliminato dal cestino dopo 30 giorni: {title}", "{n} brani eliminati dal cestino dopo 30 giorni", { title: s.expired[0] })); drawWanted(); drawExplore();
-  $("dl-path").textContent = `${say("Cartelle monitorate: {list}.", { list: [s.downloads, s.download_root, ...s.settings.watch].join(", ") })} ${s.settings.auto_sort ? say("I file completati vengono importati automaticamente, tranne quelli nella cartella Download di Windows, da selezionare a mano.") : say("Seleziona i file da importare.")}`; $("o-dl").textContent = say("Sempre monitorata: {path}. Contiene anche le copie migliori da verificare all'ascolto, perché di durata o suono leggermente diversi.", { path: s.download_root });
+  const s = await state(); S.settings = s.settings; S.guests = s.guests; drawGuests(); S.suggested = s.suggested; S.undo = s.undo; if (first) loadWidths(s.settings.widths); S.sets = s.sets; S.desktop = s.desktop; S.taste = s.taste; S.listens = s.listens; S.wanted = s.wanted; S.offers = s.offers; S.catalogue = s.genres; S.aliases = s.aliases; drawTrashCount(s.trash); if (s.expired.length) toast(many(s.expired.length, "Eliminato dal cestino dopo 30 giorni: {title}", "{n} brani eliminati dal cestino dopo 30 giorni", { title: s.expired[0] })); drawWanted(); drawExplore();
+  $("dl-path").textContent = `${say("Cartelle monitorate: {list}.", { list: s.watched.join(", ") })} ${s.settings.auto_sort ? say("I file completati vengono importati automaticamente, tranne quelli nella cartella Download di Windows, da selezionare a mano.") : say("Seleziona i file da importare.")}`; $("o-dl").textContent = say("I download vanno direttamente in {path}, nella cartella del genere. Le copie migliori ma di durata o suono leggermente diversi restano accanto al brano, da confrontare all'ascolto.", { path: s.settings.new_root });
   $("free-via").value = s.settings.free_via; $("free-via").options[1].disabled = !s.qbittorrent; if (!s.qbittorrent) $("free-via").options[1].textContent = say("qBittorrent (non installato)");
-  $("all-genres").replaceChildren(...[...new Set([...s.tracks.map((t) => t.genre), ...s.genres.flatMap((f) => f.genres.map((g) => g.name))])].map(genreName).sort().map((g) => el("option", { value: g })));
+  $("all-genres").replaceChildren(...[...new Set([...[...S.tracks.values()].map((t) => t.genre), ...s.genres.flatMap((f) => f.genres.map((g) => g.name))])].map(genreName).sort().map((g) => el("option", { value: g })));
   if (first) { S.excluded = (s.draft?.params?.excluded || []).filter(T); restore(s.draft?.params); if (s.draft?.name) $("set-name").value = MINE.includes(s.draft.name) && !s.draft.setId ? say("La mia scaletta") : s.draft.name; S.setId = s.draft?.setId || null; S.rows = (s.draft?.rows || []).map((r) => ({ ...r, custom: r.start !== null && r.start !== undefined })); }
-  follow(); S.rows = S.rows.filter((r) => S.tracks.has(r.id)); drawGenres(); drawSets(); drawLib(); drawPick(); drawMatch(); drawOptions(); await refresh(); if (s.scan.running) watch(); return s;
+  follow(); S.rows = S.rows.filter((r) => S.tracks.has(r.id)); drawGenres(); drawSets(); $("tab-lib").hidden ? drawLow() : drawLib(); if (!$("tab-mix").hidden) { drawPick(); drawMatch(); } drawOptions(); await refresh(); if (s.scan.running) watch(); return s;
 }
 let watching = false;
 async function watch() {
@@ -376,15 +395,15 @@ async function watch() {
     if (scan.running) { had = 1; $("scan-text").textContent = scan.total ? say("Analisi: {n} di {total}", { n: scan.done, total: scan.total }) : say("Lettura delle cartelle"); $("scan-bar").value = scan.total ? scan.done / scan.total : 0; } else { if (had || scan.done) await load(); if (scan.errors) toast(many(scan.errors, "1 file non leggibile, elencato in Libreria.", "{n} file non leggibili, elencati in Libreria."), true); break; }
     await new Promise((r) => setTimeout(r, 700)); } } catch (e) { toast(e.message, true); } finally { watching = false; }
 }
-const FIELDS = ["o-roots", "o-new", "o-better", "o-watch", "o-slsk", "o-sort", "o-auto", "o-paid", "o-out", "o-names", "o-seeds", "o-lb", "o-format"], fieldOf = (n) => n.type === "checkbox" ? "checked" : "value";
+const FIELDS = ["o-roots", "o-new", "o-better", "o-trash", "o-unsorted", "o-layout", "o-watch", "o-slsk", "o-discogs", "o-acoustid", "o-lastfm", "o-sort", "o-auto", "o-update", "o-paid", "o-out", "o-names", "o-seeds", "o-lb", "o-format"], fieldOf = (n) => n.type === "checkbox" ? "checked" : "value";
 /** Cio che hai scritto e non ancora salvato resta anche se nel frattempo finisce un'analisi. */
 function drawOptions() {
   const typedIn = S.saved ? [] : FIELDS.map((k) => $(k)).filter((n) => n.was !== undefined && n[fieldOf(n)] !== n.was).map((n) => [n.id, n[fieldOf(n)]]); S.saved = false;
   fillOptions(); for (const k of FIELDS) $(k).was = $(k)[fieldOf($(k))]; for (const [k, v] of typedIn) $(k)[fieldOf($(k))] = v;
 }
 function fillOptions() {
-  const o = S.settings; $("o-theme").value = o.theme; $("o-roots").value = o.roots.join("\n"); $("o-new").value = o.new_root; $("o-better").value = o.better_root; $("o-watch").value = o.watch.join("\n"); $("o-slsk").value = o.soulseek; $("o-sort").checked = o.auto_sort; $("o-auto").checked = o.auto_better; $("o-paid").checked = o.paid; $("o-out").value = o.out_root; $("o-names").value = o.names; $("o-seeds").value = o.seeds.join(", "); $("o-lb").value = o.listens_user; $("o-level").checked = o.level;
-  const f = formats(o.format, "", () => {}); f.id = "o-format"; $("o-format").replaceWith(f); $("lb-off").hidden = !o.listens_on; $("lb-on").textContent = o.listens_on ? say("Aggiorna") : say("Attiva"); $("lb-info").textContent = !o.listens_on ? "" : S.listens ? many(S.listens, "Attivo: 1 artista", "Attivo: {n} artisti") : say("Collegato, nessun ascolto su ListenBrainz"); document.querySelectorAll(".pick, #c-pick").forEach((b) => (b.hidden = !S.desktop));
+  const o = S.settings; $("o-theme").value = o.theme; $("o-roots").value = o.roots.join("\n"); $("o-new").value = o.new_root; $("o-better").value = o.better_root; $("o-trash").value = o.trash_root; $("o-unsorted").value = o.unsorted; $("o-layout").value = o.layout; $("o-undo").hidden = !S.undo; drawSuggested(); $("o-watch").value = o.watch.join("\n"); $("o-slsk").value = o.soulseek; $("o-discogs").value = o.discogs; $("o-acoustid").value = o.acoustid; $("o-lastfm").value = o.lastfm; $("o-sort").checked = o.auto_sort; $("o-auto").checked = o.auto_better; $("o-update").checked = o.auto_update; $("o-paid").checked = o.paid; $("o-out").value = o.out_root; $("o-names").value = o.names; $("o-seeds").value = o.seeds.join(", "); $("o-lb").value = o.listens_user; $("o-level").checked = o.level;
+  const f = formats(o.format, "", () => {}); f.id = "o-format"; $("o-format").replaceWith(f); $("lb-off").hidden = !o.listens_on; $("lb-on").textContent = o.listens_on ? say("Aggiorna") : say("Attiva"); $("lb-info").textContent = !o.listens_on ? "" : S.listens ? many(S.listens, "Attivo: 1 artista", "Attivo: {n} artisti") : say("Collegato, nessun ascolto su ListenBrainz"); document.querySelectorAll(".pick, #c-pick, [data-browse]").forEach((b) => (b.hidden = !S.desktop));
   $("taste").replaceChildren(el("p", { class: "hint" }, say("Preferenze calcolate su {n} dati: valutazioni, ascolti nell'app e scalette esportate.", { n: S.taste.signals })), el("p", {}, el("b", {}, say("Artisti: ")), S.taste.artists.map((a) => a[0]).join(", ") || say("ancora nessuno")), S.taste.genres.length ? el("p", {}, el("b", {}, say("Generi: ")), S.taste.genres.map((g) => genreName(g[0])).join(", ")) : "");
 }
 async function openExport() {
@@ -408,11 +427,11 @@ $("curve-preset").addEventListener("change", (e) => { if (PRESETS[e.target.value
 $("curve").addEventListener("pointerdown", (e) => { $("curve").setPointerCapture(e.pointerId); curveDrag(e); }); $("curve").addEventListener("pointermove", (e) => { if (e.buttons) curveDrag(e); }); $("curve").addEventListener("pointerup", saveDraft);
 $("genres-all").addEventListener("click", () => { S.genres.clear(); drawGenres(); saveDraft(); });
 $("undo").addEventListener("click", guard(async () => { if (!S.history.length) return; const was = S.history.pop(); if (S.opened?.was === was) { S.setId = S.opened.setId; $("set-name").value = S.opened.name; S.opened = null; drawSets(); } warn([]); S.rows = JSON.parse(was).map((r) => ({ ...r, custom: r.start !== null })); const inSet = new Set(S.rows.map((r) => r.id)); S.excluded = S.excluded.filter((i) => !inSet.has(i)); syncControls(); await refresh(); }));
-$("set-save").addEventListener("click", guard(async () => { const name = $("set-name").value.trim() || say("La mia scaletta"), same = S.sets.find((s) => s.name === name); if (same && same.id !== S.setId && !confirm(say("Esiste già una scaletta “{name}”. Sostituirla?", { name }))) return; const r = await api("set-save", { name, id: same?.id, body: { rows: seq(), params: { ...params(), ui_curve: S.curve, preset: $("curve-preset").value } } }); S.sets = r.sets; S.setId = r.id; drawSets(); saveDraft(); toast(same ? say("Scaletta aggiornata") : say("Scaletta salvata")); }));
+$("set-save").addEventListener("click", guard(async () => { const name = $("set-name").value.trim() || say("La mia scaletta"), same = S.sets.find((s) => s.name === name && !s.body.list); if (same && same.id !== S.setId && !confirm(say("Esiste già una scaletta “{name}”. Sostituirla?", { name }))) return; const r = await api("set-save", { name, id: same?.id, body: { rows: seq(), params: { ...params(), ui_curve: S.curve, preset: $("curve-preset").value } } }); S.sets = r.sets; S.setId = r.id; drawSets(); saveDraft(); toast(S.rows.some((r) => T(r.id)?.guest) ? say("Scaletta salvata. I brani delle cartelle trascinate ci sono solo finché Lorpbox è aperto.") : same ? say("Scaletta aggiornata") : say("Scaletta salvata")); }));
 $("sets").addEventListener("change", guard(async (e) => { const s = S.sets.find((x) => x.id === +e.target.value); if (!s) return; remember(); warn([]); S.opened = { was: S.history.at(-1), setId: S.setId, name: $("set-name").value }; S.setId = s.id; $("set-name").value = s.name; restore(s.body.params); drawGenres(); S.rows = s.body.rows.filter((r) => S.tracks.has(r.id)).map((r) => ({ ...r, custom: r.start !== null })); drawSets(); await refresh(); if (S.rows.length < s.body.rows.length) toast(say("Alcuni brani non sono più in libreria."), true); }));
 $("set-del").addEventListener("click", guard(async () => { const s = S.sets.find((x) => x.id === S.setId); if (!s || !confirm(say("Eliminare la scaletta salvata “{name}”? I brani restano in libreria.", { name: s.name }))) return; S.sets = (await api("set-delete", { id: s.id })).sets; S.setId = null; drawSets(); }));
 $("set-name").addEventListener("change", saveDraft); $("set-play").addEventListener("click", () => playRow(0)); $("set-export").addEventListener("click", guard(openExport)); $("e-go").addEventListener("click", guard(doExport));
-$("q").addEventListener("input", drawLib); $("lib-show").addEventListener("change", drawLib); $("more").addEventListener("click", () => { S.shown += 200; drawLib(); });
+$("q").addEventListener("input", drawLib); $("lib-show").addEventListener("change", guard(showList)); $("more").addEventListener("click", () => { S.shown += 200; drawLib(); });
 document.querySelectorAll("#lib th[data-sort]").forEach((th) => th.addEventListener("click", () => { S.sort = [th.dataset.sort, S.sort[0] === th.dataset.sort ? -S.sort[1] : 1]; drawLib(); }));
 $("rescan").addEventListener("click", guard(async () => { await api("scan"); watch(); }));
 $("similar").addEventListener("click", guard((e) => { const b = e.currentTarget; b.textContent = say("Ricerca…"); return busy(b, findArtists).finally(() => (b.textContent = say("Trova artisti"))); }));
@@ -434,7 +453,7 @@ $("g-song").addEventListener("change", (e) => fromSong([...S.tracks.values()].fi
 $("low-all").addEventListener("click", searchAll); $("want-all").addEventListener("click", guard((e) => busy(e.currentTarget, () => getSongs(S.wanted.map((w) => ({ title: w.title, artist: w.artist })))))); $("better").addEventListener("close", () => { V.a.pause(); free.pause(); clearInterval(B.timer); drawLib(); });
 $("b-next").addEventListener("click", nextBetter);
 $("b-pick").addEventListener("click", guard(async () => { const { path } = await api("pick-file"); if (path) { B.files = path; B.seen = ""; await loadFiles(B.id); } }));
-$("o-save").addEventListener("click", guard(async () => { const user = $("o-lb").value.trim(), before = S.settings.roots.join("|") + S.settings.new_root; S.settings = (await api("settings", { roots: $("o-roots").value.split("\n").map((x) => x.trim()).filter(Boolean), new_root: $("o-new").value.trim(), better_root: $("o-better").value.trim(), watch: $("o-watch").value.split("\n").map((x) => x.trim()).filter(Boolean), soulseek: $("o-slsk").value.trim(), auto_sort: $("o-sort").checked, auto_better: $("o-auto").checked, paid: $("o-paid").checked, out_root: $("o-out").value.trim(), format: $("o-format").value, names: $("o-names").value, seeds: $("o-seeds").value.split(",").map((x) => x.trim()).filter(Boolean) })).settings; S.saved = true; toast(say("Impostazioni salvate")); if (before !== S.settings.roots.join("|") + S.settings.new_root) { await api("scan"); watch(); } else await load(); if (user && user !== S.settings.listens_user) { $("o-lb").value = user; await api("listens", { on: true, user }); await load(); } }));
+$("o-save").addEventListener("click", guard(async () => { const user = $("o-lb").value.trim(), before = S.settings.roots.join("|") + S.settings.new_root; S.settings = (await api("settings", { roots: $("o-roots").value.split("\n").map((x) => x.trim()).filter(Boolean), new_root: $("o-new").value.trim(), better_root: $("o-better").value.trim(), trash_root: $("o-trash").value.trim(), unsorted: $("o-unsorted").value.trim(), layout: $("o-layout").value, watch: $("o-watch").value.split("\n").map((x) => x.trim()).filter(Boolean), soulseek: $("o-slsk").value.trim(), discogs: $("o-discogs").value.trim(), acoustid: $("o-acoustid").value.trim(), lastfm: $("o-lastfm").value.trim(), auto_sort: $("o-sort").checked, auto_better: $("o-auto").checked, auto_update: $("o-update").checked, paid: $("o-paid").checked, out_root: $("o-out").value.trim(), format: $("o-format").value, names: $("o-names").value, seeds: $("o-seeds").value.split(",").map((x) => x.trim()).filter(Boolean) })).settings; S.saved = true; toast(say("Impostazioni salvate")); if (before !== S.settings.roots.join("|") + S.settings.new_root) { await api("scan"); watch(); } else await load(); if (user && user !== S.settings.listens_user) { $("o-lb").value = user; await api("listens", { on: true, user }); await load(); } }));
 document.querySelectorAll(".pick").forEach((b) => b.addEventListener("click", guard(async () => { const { path } = await api("pick"); if (path) $(b.dataset.pick).value = [...$(b.dataset.pick).value.split("\n").filter(Boolean), path].join("\n"); })));
 $("lb-on").addEventListener("click", guard((e) => busy(e.currentTarget, async () => { await api("listens", { on: true, user: $("o-lb").value }); toast(say("Nome utente salvato")); await load(); }))); $("lb-off").addEventListener("click", guard(async () => { await api("listens", { on: false }); await load(); }));
 $("p-play").addEventListener("click", toggle); $("p-prev").addEventListener("click", () => jump(-1)); $("p-next").addEventListener("click", () => jump(1)); $("p-in").addEventListener("click", () => setEdge("start")); $("p-out").addEventListener("click", () => setEdge("end")); $("p-in").disabled = $("p-out").disabled = true;
@@ -448,4 +467,4 @@ const OPT = [...document.querySelectorAll("#opt-nav button")], atSection = (id) 
 OPT.forEach((b) => b.addEventListener("click", () => { $("opt-body").scrollTo({ top: $(b.dataset.go).offsetTop - 8 }); atSection(b.dataset.go); OPT.hold = Date.now(); }));
 $("opt-body").addEventListener("scroll", () => { if (Date.now() - (OPT.hold || 0) < 200) return; const top = $("opt-body").scrollTop + 60; atSection((OPT.map((b) => $(b.dataset.go)).findLast((n) => n.offsetTop <= top) || $(OPT[0].dataset.go)).id); }); atSection(OPT[0].dataset.go);
 syncControls(); requestAnimationFrame(frame);
-guard(async () => { const s = await load(true); backFromLang(); poll(); loadDownloads().catch(() => {}); if (s.settings.roots.length) { await api("scan"); watch(); } else { tab("opt"); toast(say("Per iniziare, aggiungi la cartella della tua musica.")); } })();
+guard(async () => { const s = await load(true); backFromLang(); if (!s.ready) { openSetup(s.places); return; } poll(); loadDownloads().catch(() => {}); if (s.settings.roots.length || S.tracks.size) { await api("scan"); watch(); } else { tab("opt"); toast(say("Per iniziare, aggiungi la cartella della tua musica.")); } })();

@@ -66,18 +66,20 @@ before = {p: (os.stat(p).st_mtime, os.stat(p).st_size) for p in map(mine, ("Uno"
 
 discover.downloads_folder = lambda: down
 app = server.App(os.path.join(home, "dati"), home)
-app.save_settings({"roots": [root]})
+app.set_up({"roots": [root]})
 app.lib.scan([root], app.settings["new_root"])
 find = lambda n: next(t for t in app.tracks() if t["title"] == f"Canzone {n}")
 ids = {n: find(n)["id"] for n in ("Uno", "Due", "Tre", "Quattro")}
 check("le copie rovinate risultano da migliorare", all(upgrade.improvable(find(n)) for n in ids), [find(n)["quality"] for n in ids])
 
 # Uno ZIP come quelli dei negozi, con dentro un file da ignorare e un percorso furbo.
-os.makedirs(app.download_root)
-with zipfile.ZipFile(os.path.join(app.download_root, "ordine 123.zip"), "w") as z:
+before_dl = os.path.join(home, "Download")            # la cartella dei download delle versioni di prima
+os.makedirs(before_dl)
+app.lib.put("download_old", [before_dl])
+with zipfile.ZipFile(os.path.join(before_dl, "ordine 123.zip"), "w") as z:
     z.write(os.path.join(work, "Artista Quattro - Canzone Quattro.mp3"), "../../fuori/Artista Quattro - Canzone Quattro.mp3")
     z.writestr("installa.exe", b"MZ")
-for p in [os.path.join(down, f) for f in os.listdir(down)] + [os.path.join(app.download_root, "ordine 123.zip")]:
+for p in [os.path.join(down, f) for f in os.listdir(down)] + [os.path.join(before_dl, "ordine 123.zip")]:
     os.utime(p, (1_700_000_000, 1_700_000_000))
 
 
@@ -90,7 +92,7 @@ def look(n):
 
 
 app._files()
-for base, _, names in os.walk(app.download_root):
+for base, _, names in os.walk(before_dl):
     for f in names:
         os.utime(os.path.join(base, f), (1_700_000_000, 1_700_000_000))
 files = [f["name"] for f in app.downloads({})["files"]]

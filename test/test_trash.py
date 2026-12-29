@@ -55,6 +55,8 @@ discover.downloads_folder = lambda: work
 
 def opened(settings=None):
     a = server.App(os.path.join(home, "dati"), home)
+    if not a.ready:
+        a.set_up({"roots": [root]})
     a.set_settings({"roots": [root], **(settings or {})})
     return a
 
@@ -196,7 +198,7 @@ m = app.media_measure({"key": v["key"]})
 check("qualita misurata prima", m["quality"] in ("bassa", "media", "buona", "alta") and 68 < m["seconds"] < 72, m)
 check("video muto: lo dice", "error" in app.media_measure({"key": rows["Muto.mp4"]["key"]}))
 fails("e non crea niente", lambda: app.media_convert({"key": rows["Muto.mp4"]["key"], "title": "x"}), "non c'è audio")
-new = app.media_convert({"key": v["key"], "artist": "Norvel", "title": 'Prova: "Uno"/due', "genre": "Mashup", "format": "mp3"})["id"]
+new = app.media_convert({"key": v["key"], "artist": "Norvel", "title": 'Prova: "Uno"/due', "genre": "Mashup", "format": "mp3", "genre_ok": True})["id"]
 t = next(t for t in app.tracks() if t["id"] == new)
 f = mutagen.File(t["path"], easy=True)
 check("MP3 320 tra i nuovi, con i dati scritti dentro", t["is_new"] and t["genre"] == "Mashup" and t["bitrate"] == 320 and f["title"] == ['Prova: "Uno"/due'] and f["artist"] == ["Norvel"], os.path.basename(t["path"]))

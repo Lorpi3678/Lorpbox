@@ -401,7 +401,8 @@ def musical_key(x):
     win = np.hanning(n).astype("f4")
     pitches, weights = [], []
     for s in range(0, len(view), 256):
-        m = np.abs(np.fft.rfft(view[s:s + 256] * win, axis=1)).astype("f4")[:, lo - 1:hi + 1]
+        full = np.abs(np.fft.rfft(view[s:s + 256] * win, axis=1)).astype("f4")
+        m = full[:, lo - 1:hi + 1]
         local = dsp.maximum(m, 9, axis=1)
         keep = (m == local) & (m > 0.06 * m.max(axis=1, keepdims=True)) & (m > 1e-3)
         keep[:, [0, -1]] = False
@@ -412,7 +413,9 @@ def musical_key(x):
         shift = np.clip(0.5 * (a - d) / (a - 2 * b + d + 1e-9), -0.5, 0.5)
         f = (c + lo - 1 + shift) * sr / n
         pitches.append(69 + 12 * np.log2(f / 440))
-        weights.append(np.sqrt(m[r, c] / (m[r].max(axis=1) + 1e-9)) * np.sqrt(m[r].max(axis=1)))
+        # Sotto i 200 Hz la coda della cassa fa un picco largo: non e una nota e non deve scegliere la tonalita.
+        side = np.maximum(full[r, c + lo - 4], full[r, c + lo + 2]) / m[r, c]
+        weights.append(np.sqrt(m[r, c]) * np.where(f < 200, np.clip((1 - side) / 0.3, 0, 1), 1))
     if not pitches:
         return None
     p, w = np.concatenate(pitches), np.concatenate(weights)

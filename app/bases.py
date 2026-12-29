@@ -12,9 +12,11 @@ import threading
 
 import analysis
 import lang
+import folders
+import genres
 import planner
 
-GENRE = "Basi dj-claude"
+GENRE = genres.LOOPS
 BARS = (4, 8, 16, 32, 64, 128)
 PARTS = ("drums", "bass", "melody")
 HERE = os.path.join(getattr(sys, "_MEIPASS", os.path.dirname(os.path.abspath(__file__))), "basi")
@@ -37,7 +39,7 @@ def ask(home, data, request, out=None):
     if not found:
         raise ValueError("dj-claude non è nella cartella dell'app.")
     root, node = found
-    cache = os.path.join(data, "campioni")
+    cache = folders.inner(data, "samples")
     os.makedirs(cache, exist_ok=True)
     cage = ["--no-warnings", "--permission", "--allow-addons", "--allow-net", f"--allow-fs-read={root}",
             f"--allow-fs-read={HERE}", f"--allow-fs-read={cache}", f"--allow-fs-write={cache}"]

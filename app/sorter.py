@@ -1,6 +1,6 @@
-"""Archivio: decide il genere di un brano nuovo e tiene in ordine le cartelle di "Musica nuova".
+"""Archivio: decide il genere di un brano nuovo e tiene in ordine la cartella dei brani nuovi.
 
-Le cartelle dell'utente e quelle dei download si leggono e basta: qui si spostano solo i file di "Musica nuova".
+Le cartelle dell'utente e quelle dei download si leggono e basta: qui si spostano solo i file dei brani nuovi.
 """
 import os
 import re
@@ -9,19 +9,19 @@ import time
 
 import convert
 import discover
+import folders
 import trash
 import upgrade
-from genres import GENRES
+from genres import GENRES, UNSORTED, vague
+import genres
 from library import plain, read_meta, split_artists, within
 
-UNSORTED = "Da ordinare"
-VAGUE = {plain(g) for g in (UNSORTED, "Senza genere", "Genere da capire", "Musica da riuorganizare", "Musica da riorganizzare", "Musica libera")}
 # Parole che nei titoli dicono altro ("Acid Rain", "Pop It"): valgono solo se il sito le segna come genere.
 BROAD = {"dance", "pop", "house", "techno", "trance", "disco", "funk", "trap", "soul", "dub", "latin", "acid", "wave", "breaks", "jungle",
          "minimal", "tribe", "riddim", "bassline", "boogie", "drill", "reggae", "hardcore", "edm", "uptempo", "2 step", "downtempo", "phonk"}
 NEVER = {"dance", "pop", "soul", "wave", "disco", "dub", "acid", "minimal", "latin", "funk"}         # nemmeno tra parentesi
-ALSO = {"hard tek": "Tekno e Tribe", "tribecore": "Tekno e Tribe", "hardtechno": "Hard Techno", "dnb": "Drum & Bass", "d b": "Drum & Bass",
-        "drum n bass": "Drum & Bass", "raw hardstyle": "Rawstyle", "xtra raw": "Rawstyle", "jcore": "J-Core", "hip hop": "Hip Hop e Trap",
+ALSO = {"hard tek": "Tekno & Tribe", "tribecore": "Tekno & Tribe", "hardtechno": "Hard Techno", "dnb": "Drum & Bass", "d b": "Drum & Bass",
+        "drum n bass": "Drum & Bass", "raw hardstyle": "Rawstyle", "xtra raw": "Rawstyle", "jcore": "J-Core", "hip hop": "Hip Hop & Trap",
         "uptempo": "Uptempo", "zaag": "Uptempo", "mashcore": "Hyperflip & Dariacore", "psy trance": "Psytrance"}
 
 
@@ -34,10 +34,6 @@ def _phrases():
 
 
 PHRASES = _phrases()
-
-
-def vague(genre):
-    return not genre or plain(genre) in VAGUE
 
 
 def pieces(genre):
@@ -124,7 +120,7 @@ REMIX = re.compile(r"[(\[]\s*(?!(?:original|extended|radio|club|official|full|sh
 
 
 def guess(lib, tracks, artist, title, label="", tags=(), online=True):
-    """(genere, perche). Senza indizi il brano va in "Da ordinare": meglio che nel posto sbagliato."""
+    """(genere, perche). Senza indizi resta da ordinare: meglio che nel posto sbagliato."""
     own = mine(tracks)
     inside = " ".join(re.findall(r"[(\[]([^)\]]*)[)\]]", title or ""))
     for p in find(inside, own):
@@ -133,7 +129,7 @@ def guess(lib, tracks, artist, title, label="", tags=(), online=True):
     for p in find(re.sub(r"[(\[].*?[)\]]", " ", title or ""), own):
         if p not in BROAD and p in PHRASES:
             return folder(p, own), "dal titolo"
-    known = [t for t in tracks if not t["is_base"] and not vague(t["genre"])]
+    known = [t for t in tracks if not t["is_base"] and not vague(t["genre"]) and t.get("genre_lock", True)]      # un genere automatico sbagliato non ne trascina altri
     for who in REMIX.findall(title or ""):                  # un remix suona come chi lo ha fatto, non come l'originale
         hit = discover.guess_genre(who, known) or open_genre(lib, who, own)
         if hit:
@@ -157,6 +153,22 @@ def guess(lib, tracks, artist, title, label="", tags=(), online=True):
     return UNSORTED, "genere non riconosciuto"
 
 
+def choose(lib, root, tracks, *a, fresh=False, **k):
+    """(genere, perche, proposta). Un genere del catalogo mai avuto prima crea da solo la sua cartella; un nome sconosciuto resta da ordinare e diventa una proposta.
+
+    `fresh`: brano appena arrivato. Se il modello audio e pronto aspetta lui, pochi secondi, invece di finire in una cartella sbagliata.
+    """
+    if fresh and lib.listening:
+        return UNSORTED, "ascolto in corso", ""
+    genre, why = guess(lib, tracks, *a, **k)
+    return (genre, why, "") if folders.usable(lib, root, genre) else (UNSORTED, "manca la cartella del genere", genre)
+
+
+def wait_genre(lib, tid):
+    """Questo brano lo ha messo l'app tra quelli da ordinare: quando si sa il genere puo spostarlo. Quelli che c'erano gia no."""
+    lib.toggle("waiting", [tid], True)
+
+
 def twin(tracks, title, artist, seconds):
     """Ce l'hai gia? Stesso titolo, artista, versione e durata."""
     rows = [t for t in tracks if not t["is_fx"] and not t["error"] and upgrade.same_song(t, title, artist, seconds) == "uguale"]
@@ -176,56 +188,66 @@ def song_name(artist, title):
     return f"{artist} - {title}" if artist else title
 
 
+def _shift(lib, t, new_root, genre):
+    """Sposta un brano nuovo nella cartella di quel genere, con lo stesso nome. Il file in ascolto resta dov'e: ci si riprova al prossimo giro."""
+    path = t["path"]
+    base, ext = os.path.splitext(os.path.basename(path))
+    try:
+        there = put(path, folders.spot(lib, new_root, genre, t["artist"], t["title"])[0], base, ext)
+    except (OSError, ValueError):
+        return False
+    lib.moved(t["id"], there, new_root)
+    folders.prune(os.path.dirname(path), new_root)
+    return True
+
+
 def tidy(lib, new_root):
-    """Ogni brano nuovo sta nella cartella del suo genere: se lo correggi, il file si sposta con lui."""
+    """Se correggi il genere di un brano nuovo, il file si sposta con lui. Chi e gia nella cartella del suo genere non si tocca."""
     moved, tracks = [], lib.tracks(new_root)
     for t in tracks:
         path = t["path"]
-        if t["error"] or t["is_base"] or not within(path, new_root) or not os.path.isfile(path):
+        if t["error"] or t["is_base"] or not t["genre_mine"] or not within(path, new_root) or not os.path.isfile(path):
             continue
-        genre = t["genre"]
-        if os.path.normcase(os.path.dirname(path)) == os.path.normcase(new_root) and vague(genre):
-            genre = guess(lib, tracks, t["artist"], t["title"], t.get("tag_genre", ""), online=False)[0]
-        target = os.path.join(new_root, discover.safe_name(genre, 60))
-        if within(path, target):
+        parts = os.path.relpath(path, new_root).split(os.sep)
+        if len(parts) > 1 and (parts[0] == t["genre"] or os.path.normcase(parts[0]) == os.path.normcase(folders.genre_folder(lib, new_root, t["genre"]))):
             continue
-        base, ext = os.path.splitext(os.path.basename(path))
-        try:
-            there = put(path, target, base, ext)
-        except (OSError, ValueError):
-            continue                                   # e in ascolto: ci riprova al prossimo giro
-        lib.moved(t["id"], there, new_root)
-        moved.append(t["title"])
-        old = os.path.dirname(path)
-        if os.path.normcase(old) != os.path.normcase(new_root) and not os.listdir(old):
-            os.rmdir(old)
+        if folders.known(lib, new_root, t["genre"]) and _shift(lib, t, new_root, t["genre"]):
+            moved.append(t["title"])
     return moved
 
 
 def unsorted(lib, tracks):
-    """I brani nuovi rimasti in "Da ordinare" senza che lo abbia scelto l'utente."""
-    return [t for t in tracks if t["genre"] == UNSORTED and t["is_new"] and not t["error"] and "genre" not in lib.user_data(t["id"])]
+    """I brani che l'app ha lasciato da ordinare e che l'utente non ha ancora sistemato."""
+    waiting = set(lib.get("waiting", []))
+    return [t for t in tracks if t["id"] in waiting and vague(t["folder_genre"]) and t["is_new"] and not t["error"] and not t["genre_mine"]]
 
 
 def settle(lib, new_root):
-    """Il genere arriva a volte dopo il brano: chi aspettava in "Da ordinare" va nella sua cartella. Torna {id: (genere, perche)}."""
-    tracks, done = lib.tracks(new_root), {}
+    """Il genere arriva a volte dopo il brano: chi aspettava va nella sua cartella. Torna {id: (genere, perche)} e {id: proposta}."""
+    tracks, done, wish = lib.tracks(new_root), {}, {}
+    rows = lib.shelf.rows() if lib.shelf else {}
     for t in unsorted(lib, tracks):
-        genre, why = guess(lib, tracks, t["artist"], t["title"], t.get("tag_genre", ""), online=False)
+        row = rows.get(t["id"])
+        if row and not row["version"] and lib.listening:
+            continue                                       # e in coda: tra poco si sa
+        if row and row["version"]:
+            ok = vague(t["genre"]) or folders.usable(lib, new_root, t["genre"])
+            genre, why, want = (t["genre"], "dal suono e dai database aperti", "") if ok else (UNSORTED, "", t["genre"])
+        else:
+            genre, why, want = choose(lib, new_root, tracks, t["artist"], t["title"], t.get("tag_genre", ""), online=False)
+        if want:
+            wish[t["id"]] = want
         if vague(genre) or not os.path.isfile(t["path"]):
             continue
-        if not within(t["path"], new_root):                # gia migliorato: il file sta in "Versioni migliori"
-            lib.edit(t["id"], {"genre": genre})
-            done[t["id"]] = (genre, why)
+        if not within(t["path"], new_root):                # gia migliorato: il file sta tra le versioni migliori
+            if not row or not row["version"]:
+                lib.edit(t["id"], {"genre": genre})
+        elif not _shift(lib, t, new_root, genre):
             continue
-        base, ext = os.path.splitext(os.path.basename(t["path"]))
-        try:
-            there = put(t["path"], os.path.join(new_root, discover.safe_name(genre, 60)), base, ext)
-        except (OSError, ValueError):
-            continue                                       # e in ascolto: ci riprova al prossimo giro
-        lib.moved(t["id"], there, new_root)
         done[t["id"]] = (genre, why)
-    return done
+    if done:
+        lib.toggle("waiting", done, False)
+    return done, wish
 
 
 def remember(lib, t, artist, title):
@@ -238,17 +260,20 @@ def remember(lib, t, artist, title):
 def rename(lib, t, new_root, artist, title):
     """Il nome del file vale piu dei tag: basta cambiare quello, e il brano resta lo stesso."""
     if not within(t["path"], new_root):
-        raise ValueError("Si possono rinominare solo i brani in “Musica nuova”.")
+        raise ValueError("Si possono rinominare solo i brani nuovi.")
     artist, title = artist.strip(), title.strip()
     if not title:
         raise ValueError("Inserisci il titolo.")
     folder_, name, ext = os.path.dirname(t["path"]), song_name(artist, title), os.path.splitext(t["path"])[1]
+    if folders.main_artist(artist) != folders.main_artist(t["artist"]) and len(os.path.relpath(t["path"], new_root).split(os.sep)) == 3:
+        folder_ = folders.spot(lib, new_root, t["genre"], artist, title)[0]                # la cartella dell'artista cambia con lui
     path = os.path.join(folder_, discover.safe_name(name) + ext)
     if path != t["path"]:
         if os.path.normcase(path) == os.path.normcase(t["path"]):
             os.rename(t["path"], path)                     # cambiano solo le maiuscole: e lo stesso file
         else:
             path = put(t["path"], folder_, name, ext)
+            folders.prune(os.path.dirname(t["path"]), new_root)
         lib.moved(t["id"], path, new_root)
     remember(lib, t, artist, title)
 
@@ -302,10 +327,14 @@ def take(lib, files, new_root, wanted):
                 continue                               # e una versione migliore: ci pensa "Migliora"
             seconds = read_meta(path, os.path.dirname(path))["duration"]
             if not row["have"] and not twin(tracks, meta["title"], meta["artist"], seconds):
-                genre, why = guess(lib, tracks, meta["artist"], meta["title"], meta["genre"], online=len(fresh) == 1)
-                copy = discover.import_files([{"path": path, "genre": genre, "name": song_name(meta["artist"], meta["title"])}], new_root)
+                genre, why, _ = choose(lib, new_root, tracks, meta["artist"], meta["title"], meta["genre"], online=len(fresh) == 1, fresh=True)
+                copy = discover.import_files(lib, [{"path": path, "genre": genre, "artist": meta["artist"], "title": meta["title"]}], new_root)
                 tid = copy and lib.add_file(copy[0]["to"], new_root)
                 if tid:
+                    if vague(genre):
+                        wait_genre(lib, tid)
+                    if lib.shelf:
+                        lib.shelf.auto(tid, {"site": [meta["genre"]] if meta["genre"] else []})
                     tracks += lib.tracks(new_root, only=tid)      # il prossimo file del giro lo deve conoscere
                     done.append({"id": tid, "title": meta["title"], "genre": genre, "why": why})
         except (OSError, ValueError):

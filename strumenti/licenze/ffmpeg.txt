@@ -1,0 +1,25 @@
+FFmpeg in Lorpbox
+=================
+
+Lorpbox runs ffmpeg.exe as a separate program to read and convert audio.
+FFmpeg is made by the FFmpeg developers, https://ffmpeg.org. Lorpbox is not
+affiliated with them. This copy was compiled for Lorpbox from the official
+source code, without changes, and contains:
+
+  FFmpeg 9.0.2       GPL version 3        GPL-3.0.txt
+  Rubber Band 4.0.0  GPL version 2 or later, used here under version 3
+                                          ffmpeg-rubberband*.txt
+  LAME 3.100         LGPL version 2 or later
+                                          ffmpeg-lame.txt
+  zlib 1.3.1         zlib license         ffmpeg-zlib.txt
+  MinGW-w64 runtime  several free licenses
+                                          ffmpeg-mingw-w64.txt
+
+As a whole, ffmpeg.exe is distributed under the GNU General Public License,
+version 3. It comes WITHOUT ANY WARRANTY.
+
+Source code
+  The complete source code, with the script that compiles it, is the file
+  ffmpeg-sorgenti-9.0.2.zip on the same page as the Lorpbox installer:
+  https://github.com/Lorpi3678/Lorpbox/releases
+  Download it from the release with the same version as your Lorpbox.

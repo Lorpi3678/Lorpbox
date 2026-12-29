@@ -13,6 +13,7 @@ import urllib.request
 import zipfile
 import zlib
 
+import folders
 import lang
 from genres import GENRES
 from library import EXTS, TRACK_NO, fingerprint, plain, read_meta, song_key, split_artists
@@ -483,9 +484,9 @@ def free_tracks(item):
 
 def safe_name(text, limit=110):
     text = re.sub(r'[<>:"/\\|?*\x00-\x1f]', "_", text or "").strip(" .")
-    if text.upper().split(".")[0] in {"CON", "PRN", "AUX", "NUL", "COM1", "LPT1"}:
+    if text.upper().split(".")[0] in {"CON", "PRN", "AUX", "NUL", *(p + str(n) for p in ("COM", "LPT") for n in range(1, 10))}:
         text = "_" + text
-    return text[:limit].rstrip(" .") or "senza nome"
+    return text[:limit].rstrip(" .") or lang.say("senza nome")
 
 
 def free_path(folder, name, ext):
@@ -495,13 +496,12 @@ def free_path(folder, name, ext):
     return path
 
 
-def download_free(item, file, artist, title, folder, genre):
+def download_free(lib, item, file, artist, title, root, genre):
     match = next((t for t in free_tracks(item) if t["file"] == file), None)
     if not match:
         raise ValueError("brano non trovato nell'archivio")
-    target = os.path.join(folder, safe_name(genre or "Musica libera", 60))
+    target, name = folders.spot(lib, root, genre, artist or match["artist"], title or match["title"])
     os.makedirs(target, exist_ok=True)
-    name = safe_name(f"{artist or match['artist'] or 'Artista'} - {title or match['title']}")
     path = free_path(target, name, ".mp3")
     req = urllib.request.Request(match["url"], headers={"User-Agent": AGENT})
     part = path + ".parziale"
@@ -616,17 +616,21 @@ def list_downloads(files, tracks, wanted=()):
     return out
 
 
-def import_files(items, target):
-    """Copia: gli originali restano dove sono. `items`: [{path, genre, name}]; torna [{path, to}]."""
+def import_files(lib, items, root):
+    """Copia: gli originali restano dove sono. `items`: [{path, genre, artist, title}]; torna [{path, to}]."""
     done = []
     for item in items:
         src = item["path"]
         base, ext = os.path.splitext(os.path.basename(src))
         if ext.lower() not in EXTS or not os.path.isfile(src):
             continue
-        dest = os.path.join(target, safe_name(item.get("genre") or "Da ordinare", 60))
+        artist, title = item.get("artist"), item.get("title")
+        if not title:
+            meta = read_meta(src, os.path.dirname(src))
+            artist, title = meta["artist"], meta["title"]
+        dest, name = folders.spot(lib, root, item.get("genre"), artist, title)
         os.makedirs(dest, exist_ok=True)
-        path = free_path(dest, safe_name(item.get("name") or base), ext.lower())
+        path = free_path(dest, name, ext.lower())
         part = path + ".parziale"
         try:
             shutil.copy2(src, part)

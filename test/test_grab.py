@@ -22,7 +22,7 @@ import library
 import lang
 import sorter
 import upgrade
-from server import App
+from server import App, NewGenre
 
 lang.system = lambda: "it"      # i testi attesi sono italiani, qualunque lingua abbia Windows
 
@@ -66,7 +66,7 @@ whole = song(os.path.join(work, "sito", "originale.wav"), 50, 390)
 
 SITE = {
     "aaaaaaaaaaa": {"title": "Norvel - Fuoco (Official Video)", "channel": "Norvel", "duration": 62, "tags": ["hardstyle"]},
-    "bbbbbbbbbbb": {"title": "Nessuno - Fuoco (Frenchcore Remix) [Free Download]", "channel": "Boh", "duration": 62},
+    "bbbbbbbbbbb": {"title": "Nessun Altro - Fuoco (Frenchcore Remix) [Free Download]", "channel": "Boh", "duration": 62},
     "ccccccccccc": {"title": "Sconosciuto - Senza Indizi", "channel": "Boh", "duration": 62},
     "ddddddddddd": {"title": "Tizio - Giostra", "channel": "Tizio", "duration": 60},
     "eeeeeeeeeee": {"title": "Caio - Anteprima", "channel": "Caio", "duration": 200},
@@ -150,7 +150,8 @@ discover.musicbrainz = lambda *a, **k: {"artists": []}
 discover.artist_tags = lambda songs: (time.sleep(1.5), {"ignoto": ["gabber"]} if any(a == "Ignoto" for a, _ in songs) else {})[1]
 data = os.path.join(work, "dati")
 app = App(data, work)
-app.save_settings({"roots": [music], "watch": [os.path.dirname(soul)], "auto_better": False})
+app.set_up({"roots": [music]})
+app.save_settings({"watch": [os.path.dirname(soul)], "auto_better": False})
 app.lib.scan([music], app.settings["new_root"])
 
 
@@ -189,17 +190,17 @@ check("un link rotto non ferma gli altri", r["of"] == 1 and r["added"] == 1 and 
 app.grab({"text": " ".join(yt + c for c in ("aaaaaaaaaaa", "bbbbbbbbbbb", "ccccccccccc", "ddddddddddd", "eeeeeeeeeee", "iiiiiiiiiii", "zzzzzzzzzzz"))})
 r = wait()
 new = app.settings["new_root"]
-check("genere dagli altri brani dell'artista", r["Fuoco"]["genre"] == "Rawstyle" and os.path.isfile(os.path.join(new, "Rawstyle", "Norvel - Fuoco.mp3")), r["Fuoco"]["note"])
+check("genere dagli altri brani dell'artista", r["Fuoco"]["genre"] == "Rawstyle" and os.path.isfile(os.path.join(new, "Rawstyle", "Norvel", "Norvel - Fuoco.mp3")), r["Fuoco"]["note"])
 check("un remix sta con chi lo ha fatto", sorter.guess(app.lib, app.tracks(), "Oskar V", "Tuono (Norvel Remix)")[0] == "Rawstyle" and sorter.guess(app.lib, app.tracks(), "Oskar V", "Tuono (Extended Mix)")[0] == "Hardcore & Uptempo")
 check("un canale: i suoi video", len(app.grabber._flat("https://www.youtube.com/@canale", "youtube")) == 2)
 remix = r.get("Fuoco (Frenchcore Remix)", {})
-check("genere dal titolo", remix.get("genre") == "Frenchcore" and os.path.isfile(os.path.join(new, "Frenchcore", "Nessuno - Fuoco (Frenchcore Remix).mp3")), remix)
+check("genere mai avuto: la cartella si crea da sola", remix.get("genre") == "Frenchcore" and not remix["suggest"] and os.path.isfile(os.path.join(new, "Frenchcore", "Nessun Altro", "Nessun Altro - Fuoco (Frenchcore Remix).mp3")), remix)
 check("genere dalle etichette, nella cartella che c'e gia", r["Boom"]["genre"] == "Tekno", (r["Boom"]["genre"], r["Boom"]["why"]))
-check("senza indizi: da ordinare", r["Senza Indizi"]["genre"] == "Da ordinare")
+check("senza indizi: da ordinare", r["Senza Indizi"]["genre"] == "To Sort" and os.path.isfile(os.path.join(new, "Da ordinare", "Sconosciuto", "Sconosciuto - Senza Indizi.mp3")))
 check("doppione riconosciuto", r["Giostra"]["state"] == "doppio" and r["Giostra"]["have"])
 check("anteprima rifiutata", r["Anteprima"]["state"] == "scegli" and "anteprima" in r["Anteprima"]["note"], r["Anteprima"])
 check("video tolto: errore chiaro", any(i["state"] == "errore" and "privato" in i["note"] for i in r.values()))
-check("temporanei puliti", not [n for n in os.listdir(os.path.join(data, "temporanei")) if n.startswith("scarica-")] if os.path.isdir(os.path.join(data, "temporanei")) else True)
+check("temporanei puliti", not [n for n in os.listdir(os.path.join(data, "temp")) if n.startswith("scarica-")] if os.path.isdir(os.path.join(data, "temp")) else True)
 t = next(t for t in app.tracks() if t["title"] == "Fuoco")
 check("in libreria come nuovo, qualita misurata", t["is_new"] and t["bitrate"] == 256 and r["Fuoco"]["quality"] == t["quality"], (t["bitrate"], t["quality"]))
 
@@ -255,12 +256,12 @@ i.update(state="fatto")
 app.grab_do({"key": shut["key"], "do": "drop"})
 app.grab({"text": yt + "tardi000000 " + yt + "simboli0000"})
 r = wait()
-for _ in range(60):
+for _ in range(300):
     if not app.grabber.learning:
         break
     time.sleep(0.1)
 i = next(i for i in app.grabber.rows() if i["title"] == "Arriva Dopo")
-check("il genere arriva dopo: il file va da solo nella cartella giusta", i["genre"] == "Hardcore & Uptempo" and os.path.isfile(os.path.join(new, "Hardcore & Uptempo", "Ignoto - Arriva Dopo.mp3")), (i["genre"], i["why"]))
+check("il genere arriva dopo: il file va da solo nella cartella giusta", i["genre"] == "Hardcore & Uptempo" and os.path.isfile(os.path.join(new, "Hardcore & Uptempo", "Ignoto", "Ignoto - Arriva Dopo.mp3")), (i["genre"], i["why"]))
 hit = [(t["artist"], t["title"]) for t in app.tracks() if t["artist"] == "Tizio Due"]
 check("titolo con simboli vietati nei nomi dei file", hit == [("Tizio Due", 'Chi? / Io: "Boh"')], hit)
 check("il sito chiede una pausa: riconosciuto in ogni forma", [grab.explain(RuntimeError(x))[0] for x in ("Video unavailable. This content isn't available, try again later. The current session has been rate-limited by YouTube", "HTTP Error 429")] == [grab.PAUSE] * 2)
@@ -408,11 +409,18 @@ app.grab_do({"do": "all-stop"})
 check("fermare", bool(wait()) and app.grabber.rows()[0]["state"] in ("fermato", "doppio"), app.grabber.rows()[0]["state"])
 
 # -- cambiare genere e nome sposta il file, il brano resta lo stesso
-app.edit({"id": t["id"], "changes": {"genre": "Hard Techno"}})
+try:
+    app.edit({"id": t["id"], "changes": {"genre": "shit", "vote": 1}})
+    check("genere nuovo: prima la conferma", False)
+except NewGenre as e:
+    app.tidy()
+    now = app._track(t["id"])
+    check("genere nuovo: prima la conferma, e intanto non cambia niente", e.name == "shit" and now["path"] == t["path"] and now["genre"] == "Rawstyle" and not now.get("vote") and not os.path.exists(os.path.join(new, "shit")))
+app.edit({"id": t["id"], "changes": {"genre": "hardtechno"}, "genre_ok": True})
 time.sleep(1)
 app.tidy()
 moved = app._track(t["id"])
-check("genere corretto: il file si sposta", moved["path"] == os.path.join(new, "Hard Techno", "Norvel - Fuoco.mp3") and os.path.isfile(moved["path"]), moved["path"])
+check("genere corretto: il file si sposta", moved["path"] == os.path.join(new, "Hard Techno", "Norvel", "Norvel - Fuoco.mp3") and os.path.isfile(moved["path"]), moved["path"])
 app.rename({"id": t["id"], "artist": "Norvel", "title": "Fuoco Vero"})
 check("nome corretto", app._track(t["id"])["title"] == "Fuoco Vero" and app._track(t["id"])["path"].endswith("Norvel - Fuoco Vero.mp3"))
 try:
@@ -435,7 +443,7 @@ app.tidy()
 check("libreria letta una volta per giro, non per ogni file", reads.count("take") == 1 and len(reads) <= 8, reads)
 app.lib.tracks = real_tracks
 check("due copie nello stesso giro: ne entra una", sum(t["title"] == "Saetta" for t in app.tracks()) == 1)
-there = os.path.join(new, "Hardcore & Uptempo", "Oskar V - Lampo.mp3")
+there = os.path.join(new, "Hardcore & Uptempo", "Oskar V", "Oskar V - Lampo.mp3")
 check("archiviato da solo", os.path.isfile(there) and os.path.isfile(mine) and not [t for t in app.tracks() if "meta" in t["title"]], app.filed)
 app.trash_put({"id": next(t["id"] for t in app.tracks() if t["title"] == "Lampo")})
 app.tidy()
@@ -445,12 +453,23 @@ check("se lo butti non ritorna", not os.path.exists(there))
 b = next(t for t in app.tracks() if t["title"] == "Basso")
 app.grab_better({"ids": [b["id"]]})
 i = wait()["Basso"]
-check("copia migliore trovata e tenuta tra i download", i["state"] == "fatto" and os.path.isfile(os.path.join(app.download_root, "Pelmo - Basso.mp3")), (b["quality"], i["note"]))
-os.utime(os.path.join(app.download_root, "Pelmo - Basso.mp3"), (time.time() - 60,) * 2)
+spare = os.path.join(new, "Rawstyle", "Pelmo", "Pelmo - Basso.mp3")
+check("copia migliore trovata: va subito tra i brani, nessuna cartella Download", i["state"] == "fatto" and os.path.isfile(spare) and not os.path.exists(os.path.join(work, "Download")), (b["quality"], i["note"]))
 app.tidy()
-check("la copia migliore aspetta te, non si archivia da sola", not os.path.exists(os.path.join(new, "Rawstyle", "Pelmo - Basso.mp3")))
+two = [t["id"] for t in app.tracks() if t["title"] == "Basso"]
+check("la copia migliore si vede accanto alla tua e aspetta te", len(two) == 2 and b["id"] in two, two)
 rows = app.upgrades({"id": b["id"]})["rows"]
-check("pronta da sostituire", bool(rows) and rows[0]["better"], rows and rows[0].get("version"))
+check("pronta da sostituire", len(rows) == 1 and rows[0]["better"], rows and rows[0].get("version"))
+app.replace({"id": b["id"], "path": rows[0]["path"]})
+now = [t for t in app.tracks() if t["title"] == "Basso"]
+check("sostituita senza copiarla altrove", len(now) == 1 and now[0]["instead_of"] == b["id"] and now[0]["path"] == spare and not any(f for _, _, f in os.walk(app.settings["better_root"])), now)
+app.restore({"id": now[0]["id"]})
+check("torna a prima: si vedono di nuovo tutte e due", {t["id"] for t in app.tracks() if t["title"] == "Basso"} == set(two))
+app.lib.put("stay", [])
+app.grab_better({"ids": [b["id"]]})
+wait()
+i = app.grabber.rows()[0]
+check("cercata di nuovo: non se ne scarica un'altra", "già in libreria" in i["note"] and os.listdir(os.path.dirname(spare)) == ["Pelmo - Basso.mp3"], (i["note"], os.listdir(os.path.dirname(spare))))
 o = next(t for t in app.tracks() if t["title"] == "Tuono")
 app.grab_better({"ids": [o["id"]]})
 check("nessuna copia: lo dice e lo segna", wait()["Tuono"]["state"] == "niente" and o["id"] in app.lib.get("nofree"))
@@ -463,7 +482,7 @@ def sound(path):
 
 
 def kept(title):
-    path = os.path.join(app.download_root, f"Meteo - {title}.mp3")
+    path = os.path.join(new, "Rawstyle", "Meteo", f"Meteo - {title}.mp3")
     return path if os.path.isfile(path) else None
 
 
@@ -498,7 +517,7 @@ check("YouTube chiede una pausa: il confronto aspetta, niente seconda ricerca", 
 app.grab_do({"key": i["key"], "do": "drop"})
 app.grabber.asked = []
 
-# -- nel cestino: la copia tenuta per "Migliora" non deve prendere il posto della canzone buttata
+# -- nel cestino: la copia tenuta per "Migliora" e un brano a parte
 def titles():
     app.tidy()
     return [t["title"] for t in app.tracks()]
@@ -511,17 +530,19 @@ def arrives(name, seconds, tone):
 arrives("Pelmo - Basso (Quarzo Remix).mp3", 66, 480)
 key = app.trash_put({"id": b["id"]})["key"]
 got = titles()
-check("buttata: la copia in Download non torna al suo posto", "Basso" not in got, got)
+check("buttata: resta solo la copia che le stava accanto", got.count("Basso") == 1 and b["id"] not in [t["id"] for t in app.tracks()], got)
 check("buttata: un remix e un altro brano ed entra", "Basso (Quarzo Remix)" in got, got)
 app.trash_restore({"key": key})
 check("ripristinata: la copia migliore si puo ancora scegliere", [r["better"] for r in app.upgrades({"id": b["id"]})["rows"]].count(True) == 1)
-real_check, before = upgrade.check, os.listdir(app.download_root)
+app.trash_put({"id": next(t["id"] for t in app.tracks() if t["path"] == spare)})
+check("buttata la copia: non si ricerca da sola", b["id"] in app.lib.get("nofree") and titles().count("Basso") == 1)
+real_check = upgrade.check
 upgrade.check = lambda *a: (app.trash_put({"id": b["id"]}), real_check(*a))[1]
 app.grab_better({"ids": [b["id"]]})
 wait()
 i = app.grabber.rows()[0]
 upgrade.check = real_check
-check("buttata durante la ricerca: niente copia nuova", os.listdir(app.download_root) == before and i["state"] == "errore" and "Basso" not in titles(), (i["state"], i["note"]))
+check("buttata durante la ricerca: niente copia nuova", not os.path.exists(spare) and i["state"] == "errore" and "Basso" not in titles(), (i["state"], i["note"]))
 arrives("Pelmo - Basso.mp3", 63, 500)
 check("scaricata di nuovo dopo: entra", "Basso" in titles())
 
@@ -554,8 +575,8 @@ app.grab_better({"ids": [ids[k] for k in ("Uguale", "Bassi", "Musica")]})
 r, now = wait(), {t["title"]: t for t in app.tracks() if t["artist"] == "Auto"}
 check("uguale e migliore: scambiato da solo, l'originale resta", r["Uguale"]["state"] == "fatto" and now["Uguale"]["instead_of"] == ids["Uguale"] and now["Uguale"]["quality"] in ("buona", "alta")
       and r["Uguale"]["new"] == now["Uguale"]["id"] and os.path.isfile(src[0]), (r["Uguale"]["state"], r["Uguale"]["note"]))
-check("equalizzato in un altro modo: non si scambia, si propone", now["Bassi"]["id"] == ids["Bassi"] and "equalizzazione" in r["Bassi"]["note"] and kept("x") is None
-      and os.path.isfile(os.path.join(app.download_root, "Auto - Bassi.mp3")), (r["Bassi"]["state"], r["Bassi"]["note"]))
+check("equalizzato in un altro modo: non si scambia, si propone", ids["Bassi"] in {t["id"] for t in app.tracks()} and "equalizzazione" in r["Bassi"]["note"] and kept("x") is None
+      and os.path.isfile(os.path.join(new, "Rawstyle", "Auto", "Auto - Bassi.mp3")), (r["Bassi"]["state"], r["Bassi"]["note"]))
 check("trovata solo su YouTube Music, senza scaricare quella di un altro", now["Musica"].get("instead_of") == ids["Musica"] and "autoaltro00" not in taken and "automusica0" in taken, (r["Musica"]["state"], r["Musica"]["note"], taken))
 back = app.restore({"id": now["Uguale"]["id"]})["id"]
 check("torna a prima", back == ids["Uguale"] and app._track(back)["path"] == src[0])
@@ -584,7 +605,7 @@ check("con dati di prova non si sposta niente", outside.tidy() is None)
 # -- copia della libreria all'avvio
 backup = os.path.join(data, "backup")
 copies = os.listdir(backup) if os.path.isdir(backup) else []
-check("copia della libreria fatta all'avvio", copies == [time.strftime("libreria-%Y-%m-%d.db")], copies)
+check("copia della libreria fatta all'avvio", copies == [time.strftime("library-%Y-%m-%d.db")], copies)
 if copies:
     today = os.path.join(backup, copies[0])
     db = sqlite3.connect(today)
@@ -595,11 +616,11 @@ if copies:
     check("una sola volta al giorno", os.stat(today).st_mtime_ns == before)
     os.remove(today)
     for n in range(1, 8):
-        shutil.copyfile(app.lib.db.execute("PRAGMA database_list").fetchone()[2], os.path.join(backup, f"libreria-2025-01-0{n}.db"))
+        shutil.copyfile(app.lib.db.execute("PRAGMA database_list").fetchone()[2], os.path.join(backup, f"library-2025-01-0{n}.db"))
     open(os.path.join(backup, "nota mia.txt"), "w").close()
     App(data, work)
     left = sorted(os.listdir(backup))
-    check("restano le ultime cinque, e i file non suoi", left == [f"libreria-2025-01-0{n}.db" for n in (4, 5, 6, 7)] + [os.path.basename(today), "nota mia.txt"], left)
+    check("restano le ultime cinque, e i file non suoi", left == [f"library-2025-01-0{n}.db" for n in (4, 5, 6, 7)] + [os.path.basename(today), "nota mia.txt"], left)
 
 for text, want in (("raw hardstyle", "Rawstyle"), ("Drum & Bass", "Drum & Bass"), ("tech house", "Tech House"), ("uptempo hardcore", "Hardcore & Uptempo")):
     own = sorter.mine(app.tracks())

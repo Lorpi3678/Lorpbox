@@ -13,7 +13,7 @@ function shopsFor(genre) {
 const euro = (v) => decimal(v.toFixed(2)) + " €";
 
 // ---------- migliora la qualità ----------
-const improvable = (t) => !t.is_fx && !t.is_base && !t.error && ["media", "bassa"].includes(t.quality);
+const improvable = (t) => !t.is_fx && !t.is_base && !t.guest && !t.error && ["media", "bassa"].includes(t.quality);
 const B = { id: null, timer: 0, seen: "", found: [], all: false, files: "" };
 const hz = (t) => `${num(t.cutoff / 1000)} kHz`;
 function offerText(t) {

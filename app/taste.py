@@ -16,7 +16,7 @@ class Taste:
     def __init__(self, tracks, events, seeds=(), listens=None, now=None):
         now = now or time.time()
         by_id = {t["id"]: t for t in tracks}
-        self.artist, self.genre, self.direct, self.names = {}, {}, {}, {}
+        self.artist, self.genre, self.direct, self.names, self.scores = {}, {}, {}, {}, {}
         self.signals = 0
         for name in seeds:
             self._artist(name, SEED)
@@ -50,9 +50,11 @@ class Taste:
 
     def score(self, t):
         """Da -1 (non ti piace) a +1 (ti piace)."""
-        a = max((self.artist.get(plain(n), 0) for n in t["artists"]), default=0)
-        return math.tanh(0.5 * self.direct.get(t["id"], 0) + 0.35 * a
-                         + 0.3 * math.tanh(self.genre.get(t["genre"], 0)))
+        if t["id"] not in self.scores:
+            a = max((self.artist.get(plain(n), 0) for n in t["artists"]), default=0)
+            self.scores[t["id"]] = math.tanh(0.5 * self.direct.get(t["id"], 0) + 0.35 * a
+                                             + 0.3 * math.tanh(self.genre.get(t["genre"], 0)))
+        return self.scores[t["id"]]
 
     def top_artists(self, n=10):
         ranked = sorted(self.artist.items(), key=lambda kv: -kv[1])

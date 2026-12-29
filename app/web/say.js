@@ -8,9 +8,10 @@ const say = (text, parts, lang = LANG) => ((lang === "en" && ENGLISH[text]) || t
 const many = (n, one, more, parts) => say(n === 1 ? one : more, { n, ...parts });
 /** Il segno dei decimali: riceve un numero scritto con il punto. */
 const decimal = (text) => LANG === "it" ? String(text).replace(".", ",") : String(text);
-/** I generi restano in italiano nei dati e nelle cartelle: genreName per mostrarli, genreValue per cio che l'utente scrive o sceglie. */
-const genreName = (g) => (LANG === "en" && ENGLISH_GENRES[g]) || g;
-const genreValue = (text) => LANG === "it" || [...S.tracks.values()].some((t) => t.genre === text.trim()) ? text : Object.keys(ENGLISH_GENRES).find((g) => ENGLISH_GENRES[g].toLowerCase() === text.trim().toLowerCase()) || text;
+/** I generi hanno lo stesso nome nelle due lingue, tranne questi: genreName per mostrarli, genreValue per cio che l'utente scrive o sceglie. */
+const OWN_GENRES = { "To Sort": "Da ordinare", "To Check": "Da verificare", "No Genre": "Senza genere", "dj-claude Loops": "Loop dj-claude", "Internet & Japan": "Internet & Giappone" };
+const genreName = (g) => g === "To Sort" && S.settings.unsorted ? S.settings.unsorted : (LANG === "it" && OWN_GENRES[g]) || g;
+const genreValue = (text) => Object.keys(OWN_GENRES).find((g) => genreName(g).toLowerCase() === text.trim().toLowerCase()) || text;
 
 /** I testi fermi di index.html: scritte, suggerimenti, segnaposto, etichette. Si fa una volta sola, prima che gli altri file li usino. */
 if (LANG !== "it") {

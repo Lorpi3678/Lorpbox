@@ -1,11 +1,13 @@
-"""Avvio dell'app. Tutti i dati restano nella cartella del programma."""
+"""Avvio dell'app. I dati stanno accanto al programma se ci sono gia, altrimenti dove dice folders.data_dir."""
 import argparse
 import os
+import subprocess
 import sys
 import threading
 import time
 import webbrowser
 
+import folders
 import lang
 
 NAME = "Lorpbox"
@@ -40,11 +42,13 @@ def dark(theme):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--dati", default=os.path.join(HOME, "dati"))
+    ap.add_argument("--dati", help="cartella dei dati; se non e quella del programma vale come copia di prova")
     ap.add_argument("--porta", type=int, default=0)
     ap.add_argument("--solo-server", action="store_true", help="senza finestra, per le prove")
     ap.add_argument("--prova", help="apre la finestra, scrive l'esito in questo file e chiude")
     args = ap.parse_args()
+    real = None if args.dati else True
+    args.dati = args.dati or folders.data_dir(HOME)
 
     if not only_one(args.dati):
         if getattr(sys, "frozen", False):
@@ -53,15 +57,16 @@ def main():
         return
 
     # Anche i file temporanei restano qui, non nel disco di sistema.
-    tmp = os.path.join(args.dati, "temporanei")
+    tmp = folders.inner(args.dati, "temp")
     os.makedirs(tmp, exist_ok=True)
     os.environ["TMP"] = os.environ["TEMP"] = tmp
 
-    from server import App, make_server
-    app = App(args.dati, HOME)
+    from server import LABEL, App, make_server
+    app = App(args.dati, HOME, real, folders.base(HOME, getattr(sys, "frozen", False)))
     if not args.prova:
         app.keep_tidy()
         app.resume()
+        app.updater.start()
     server = make_server(app, args.porta)
     url = f"http://127.0.0.1:{server.server_address[1]}/"
     if args.solo_server:
@@ -74,7 +79,7 @@ def main():
         from webview.platforms import winforms
         if winforms.renderer == "mshtml":                    # senza WebView2 userebbe Internet Explorer, che non sa aprire l'interfaccia
             raise RuntimeError(lang.say("WebView2 non installato"))
-        window = webview.create_window(NAME, url, width=1380, height=860, min_size=(400, 480),
+        window = webview.create_window(f"{NAME} {LABEL}", url, width=1380, height=860, min_size=(400, 480),
                                        background_color="#0f0e14" if dark(app.settings["theme"]) else "#e9ebf3")
 
         def pick():
@@ -82,11 +87,29 @@ def main():
             return found[0] if found else None
         app.pick_folder = pick
 
+        from webview.dom import _dnd_state
+        _dnd_state["num_listeners"] = 1                      # senza nessuno in ascolto pywebview butta i percorsi
+
+        def dropped(count):
+            """I percorsi di cio che hai appena trascinato: la pagina ne vede solo i nomi. Arrivano un attimo dopo la sua richiesta."""
+            for _ in range(40):
+                if len(_dnd_state["paths"]) >= count:
+                    break
+                time.sleep(0.05)
+            found, _dnd_state["paths"] = _dnd_state["paths"], []
+            return [path for _, path in found]
+        app.dropped = dropped
+
         def pick_file():
-            found = window.create_file_dialog(webview.FileDialog.OPEN, directory=app.download_root, file_types=(
+            found = window.create_file_dialog(webview.FileDialog.OPEN, directory=discover_downloads(), file_types=(
                 lang.say("Musica") + " (*.mp3;*.m4a;*.wav;*.flac;*.aif;*.aiff;*.ogg;*.opus)",))
             return found[0] if found else None
         app.pick_file = pick_file
+
+        def pick_library():
+            found = window.create_file_dialog(webview.FileDialog.OPEN, file_types=("Rekordbox, Traktor (*.xml;*.nml)",))
+            return found[0] if found else None
+        app.pick_library = pick_library
 
         def pick_media():
             import convert
@@ -123,6 +146,13 @@ def main():
                     window.maximize()
         app.live_window = live
 
+        def relaunch():
+            """Dopo il primo avvio con i dati in un'altra cartella: riparte da li."""
+            subprocess.Popen([sys.executable] if getattr(sys, "frozen", False) else [sys.executable, os.path.abspath(__file__)], close_fds=True)
+            window.destroy()
+        app.relaunch = relaunch
+        app.updater.quit = window.destroy
+
         def probe():
             if not args.prova:
                 return
@@ -149,7 +179,7 @@ def main():
             with open(args.prova, "w", encoding="utf-8") as f:
                 f.write(f"{result}, motore {app.grabber.engine.version()}\nfinestra, live, ritorno: {' | '.join(map(str, sizes))}")
             window.destroy()
-        webview.start(probe, storage_path=os.path.join(args.dati, "finestra"), private_mode=False)
+        webview.start(probe, storage_path=folders.inner(args.dati, "window"), private_mode=False)
     except Exception as e:
         if args.prova:
             with open(args.prova, "w", encoding="utf-8") as f:
@@ -162,7 +192,10 @@ def main():
     app.lib.stop.set()
     # Si lascia finire uno scambio o una scrittura, poi si esce subito: un'analisi a meta terrebbe il programma aperto senza finestra.
     if app.swap_lock.acquire(timeout=5) and app.lib.lock.acquire(timeout=5):
-        os._exit(0)
+        try:
+            app.lib.forget()                                 # le cartelle trascinate; se non riesce, lo rifa la prossima apertura
+        finally:
+            os._exit(0)
 
 
 if __name__ == "__main__":

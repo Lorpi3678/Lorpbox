@@ -57,7 +57,7 @@ function showMedia(r, m) {
 function convRow(f) {
   if (f.error) return { row: el("div", { class: "entry" }, el("div", { class: "name" }, el("b", {}, f.name), el("span", { class: "q-bassa" }, f.error))) };
   const field = (value, label, extra = {}) => el("input", { value, placeholder: label, "aria-label": say("{field} di {name}", { field: label, name: f.name }), ...extra });
-  const artist = field(f.artist, say("Artista")), title = field(f.title, say("Titolo"), { class: "grow" }), genre = field(genreName(f.genre), genreName("Da ordinare"), { class: "genre", list: "all-genres" });
+  const artist = field(f.artist, say("Artista")), title = field(f.title, say("Titolo"), { class: "grow" }), genre = field(genreName(f.genre), genreName("To Sort"), { class: "genre", list: "all-genres" });
   const kind = el("select", { "aria-label": say("Formato") }, ...[["mp3", "MP3 320"], ["m4a", "M4A 256"], ["flac", "FLAC"], ["wav", "WAV"], ["aiff", "AIFF"]].map(([v, t]) => el("option", { value: v }, t))), at = el("span", { class: "dl-q muted" });
   const r = { key: f.key, at, done: false };
   r.button = el("button", { type: "button", class: "main", onclick: () => guard(r.go)() }, say("Converti"));
@@ -71,3 +71,23 @@ function convRow(f) {
 $("trash-open").addEventListener("click", guard(async () => { await drawTrash(); $("trash").showModal(); })); $("trash").addEventListener("close", quiet);
 $("c-pick").addEventListener("click", pickMedia);
 $("c-all").addEventListener("click", guard((e) => busy(e.currentTarget, async () => { let bad; for (const r of [...C.rows]) if (r.go && !r.done) try { await r.go(); } catch (x) { bad ||= x; } if (bad) throw bad; })));
+// ---------- aggiornamento dell'app ----------
+/** Avviso nella barra quando la versione nuova e pronta, e una riga nelle impostazioni. Si installa solo da qui. */
+function drawUpdate(u) {
+  $("up").hidden = u.phase !== "ready"; $("up-text").textContent = say("Versione {v} pronta", { v: u.version }); $("up-news").hidden = !u.page;
+  if (u.phase === "download") $("o-check-info").textContent = say("Download della versione {v}: {n}%", { v: u.version, n: u.percent });
+  else if (u.phase === "ready") $("o-check-info").textContent = say("Versione {v} pronta: premi “Riavvia e aggiorna”, in basso a sinistra.", { v: u.version });
+  else if ($("o-check-info").going) $("o-check-info").textContent = say("Download non riuscito: riprova.");
+  $("o-check-info").going = u.phase === "download";
+  if (u.news?.done) toast(say("Lorpbox aggiornato alla versione {v}", { v: u.news.done }));
+  if (u.news?.error) { const text = say("Aggiornamento non riuscito: {why}", { why: u.news.error }); toast(text, true); if (u.phase !== "ready") $("o-check-info").textContent = text; }
+}
+$("o-check").addEventListener("click", guard((e) => busy(e.currentTarget, async () => {
+  $("o-check-info").textContent = say("Ricerca…"); let u; try { u = await api("update-check"); } catch (x) { $("o-check-info").textContent = ""; throw x; }
+  drawUpdate(u); if (!u.phase) $("o-check-info").textContent = say("Hai già l'ultima versione.");
+})));
+$("up-news").addEventListener("click", guard(() => api("update-page")));
+$("up-go").addEventListener("click", guard(async (e) => {
+  if (sounding() || !free.paused || !V.a.paused) { toast(say("Musica in riproduzione: fermala prima di aggiornare."), true); return; }
+  const b = e.currentTarget; b.disabled = true; try { await api("update-go"); toast(say("Lorpbox si chiude, si aggiorna e si riapre da solo.")); } catch (x) { b.disabled = false; throw x; }
+}));

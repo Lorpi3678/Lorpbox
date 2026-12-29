@@ -1,8 +1,11 @@
 """Costruzione della scaletta: tempo, tonalita (Camelot), energia e gusti."""
+import functools
 import math
 import random
 import re
 import time
+
+import numpy as np
 
 BEAM = 36
 PER_TEMPO = 5     # quante alternative tenere per ogni fascia di BPM
@@ -11,7 +14,7 @@ DEFAULTS = {
     "minutes": 60, "play_min": 120, "play_max": 180, "full_tracks": False, "transition": 16,
     "genres": [], "bpm_min": 0, "bpm_max": 10000, "curve": [0.0, 0.25, 0.5, 0.75, 1.0],
     "key_mode": "auto", "start_key": "", "max_pitch": 6, "half_double": False, "new_pct": None,
-    "min_quality": "bassa", "locked": [], "excluded": [], "seed": 0, "auto": False,
+    "min_quality": "bassa", "locked": [], "excluded": [], "seed": 0, "auto": False, "only": None,
 }
 QUALITY = {"bassa": 0, "media": 1, "buona": 2, "alta": 3}
 KEY_WEIGHT = {"auto": 1.0, "soft": 0.45, "off": 0.0}
@@ -22,6 +25,7 @@ def parse_key(k):
     return (int(m[1]), m[2].upper()) if m else None
 
 
+@functools.lru_cache(4096)
 def key_step(a, b):
     """Distanza armonica 0-1 e descrizione in parole."""
     a, b = parse_key(a), parse_key(b)
@@ -91,12 +95,15 @@ def segment(t, seconds):
         length = int((hi - start) / bar) * bar
         return round(start, 3), round(min(hi, start + max(bar, min(length, want))), 3)
     drops = [c[0] for c in t.get("cues") or [] if c[1] == "drop"]
+    hot = [c[0] for c in t.get("hot") or []]
 
     def value(x):
         part = e[int(x):int(x + want)] or [0 if e else 50]      # oltre i minuti letti non si sceglie alla cieca
         v = sum(part) / len(part) / 100
         if any(0.9 * phrase <= d - x <= 2.1 * phrase for d in drops):
             v += 0.08
+        if any(abs(h - x) <= beat for h in hot):             # un punto cue messo dal DJ proprio li: e da li che lo fa partire
+            v += 0.1
         return v
     start = max(starts, key=lambda x: (round(value(x), 3), -x))
     return round(start, 3), round(start + want, 3)
@@ -123,6 +130,105 @@ def edge_energy(t, start, end, transition):
     return sum(head) / len(head), sum(tail) / len(tail)
 
 
+class Crowd:
+    """I candidati in colonna: con migliaia di brani il costo si calcola per tutti in un colpo solo. I conti sono quelli di `Planner.step_cost`,
+    nello stesso ordine: chi cambia l'uno cambia l'altro (test_planner.py controlla che diano lo stesso numero)."""
+
+    def __init__(self, plan, ids):
+        self.plan, self.ids, self.at = plan, ids, {i: n for n, i in enumerate(ids)}
+        songs = [plan.all[i] for i in ids]
+        self.eff = np.array([plan.eff[i] for i in ids], float)
+        self.lift = (np.array([t.get("energy", 5) for t in songs], float) - 4) / 5
+        self.score = 0.45 * np.array([plan.score[i] for i in ids], float)
+        self.jitter = np.array([plan.jitter[i] for i in ids], float)
+        self.conf = np.array([t.get("key_conf", 1) for t in songs], float)
+        self.new = np.array([bool(t["is_new"]) for t in songs], bool)
+        self.genre = np.array([t["genre"] for t in songs], object)
+        self.keys = list({t.get("camelot") for t in songs})
+        where = {k: n for n, k in enumerate(self.keys)}
+        self.key = np.array([where[t.get("camelot")] for t in songs], int)
+        self.by_artist = {}
+        for n, t in enumerate(songs):
+            for a in {a.lower() for a in t["artists"]}:
+                self.by_artist.setdefault(a, []).append(n)
+        self.heads, self.tails, self.known = np.full(len(ids), np.nan), np.full(len(ids), np.nan), {}
+
+    def join(self, i, back=False):
+        """Tempo e tonalita del passaggio da `i` a ognuno (o da ognuno a `i`); la forma d'onda si aggiunge dopo."""
+        if (i, back) not in self.known:
+            p, t, here = self.plan.p, self.plan.all[i], self.plan.eff[i] or 0
+            a, b = (self.eff, here) if back else (here, self.eff)
+            with np.errstate(divide="ignore", invalid="ignore"):
+                gap = np.where((self.eff != 0) & (here != 0), np.abs(np.divide(b, a) - 1) * 100, 100.0)
+                cost = np.where(gap <= 1, 0.0, np.where(gap <= p["max_pitch"], 0.5 * gap / np.float64(p["max_pitch"]), np.minimum(4.0, 0.9 + (gap - p["max_pitch"]) / 6)))
+            step = np.array([key_step(*((k, t.get("camelot")) if back else (t.get("camelot"), k)))[0] for k in self.keys])[self.key]
+            trust = np.minimum(t.get("key_conf", 1), self.conf)
+            self.known[i, back] = cost + KEY_WEIGHT[p["key_mode"]] * step * (0.6 + 0.4 * np.minimum(1, trust * 2))
+        return self.known[i, back]
+
+    def after(self, i):
+        """Quanto cambia il BPM venendo da `i`, chi ha un artista in comune e chi e di un altro genere."""
+        if i not in self.known:
+            t, here, near = self.plan.all[i], self.plan.eff[i], np.zeros(len(self.ids))
+            for a in {a.lower() for a in t["artists"]}:
+                near[self.by_artist.get(a, [])] = 0.3
+            move = np.where(self.eff != 0, (self.eff / here - 1) * 100, 0.0) if here else np.zeros(len(self.ids))
+            self.known[i] = move, near, np.where(self.genre != t["genre"], 0.12, 0.0)
+        return self.known[i]
+
+    def cost(self, prev, elapsed, total, tail, who=slice(None), whole=False):
+        """Senza `whole` manca la forma d'onda, che puo solo aggiungere: e il minimo che un brano puo costare."""
+        plan = self.plan
+        bpm, level = plan.target(elapsed / total)
+        span = max(plan.hi - plan.lo, 6)
+        cost = 1.9 * np.minimum(np.abs(self.eff[who] - bpm) / span, 1.5)
+        cost += 0.25 * np.abs(self.lift[who] - level)
+        cost -= self.score[who]
+        cost += self.jitter[who]
+        if prev is None:
+            if plan.p["start_key"]:
+                cost += np.array([key_step(plan.p["start_key"], k)[0] for k in self.keys])[self.key[who]]
+            return cost
+        join = self.join(prev)[who]
+        cost += join + 0.35 * (np.abs(tail - self.heads[who]) / 100) if whole else join
+        x = elapsed / total
+        slope = (plan.target(x + 0.06)[0] - plan.target(x - 0.06)[0]) / span
+        move, near, other = (v[who] for v in self.after(prev))
+        if abs(slope) > 0.02:
+            cost += np.where((move * slope < 0) & (np.abs(move) > 1.5), 2.0 + np.abs(move) / 4, 0.0)
+        cost += near
+        cost += other
+        return cost
+
+    def best(self, count, prev, elapsed, total, tail, skip=(), extra=None, then=None):
+        """I `count` meno cari come (costo, id), saltando le posizioni `skip`. `extra`: costo in piu di ognuno; `then`: il brano che viene dopo.
+        Il tratto da suonare si cerca solo per chi puo ancora entrare fra i primi: e il conto piu lungo."""
+        def price(who=slice(None), whole=False):
+            cost = self.cost(prev, elapsed, total, tail, who, whole)
+            if extra is not None:
+                cost += extra[who]
+            if then:
+                join = self.join(then, True)[who]
+                cost += join + 0.35 * (np.abs(self.tails[who] - self.plan.seg(then)[2]) / 100) if whole else join
+            return cost
+
+        def exact(who):
+            for n in who[np.isnan(self.heads[who])]:
+                self.heads[n], self.tails[n] = self.plan.seg(self.ids[n])[2:]
+            return price(who, True)
+        low = price()
+        low[skip if len(skip) else []] = np.inf
+        there = len(low) - len(skip)
+        if there < 1:
+            return []
+        limit = np.inf
+        if there > count:
+            some = min(there, 4 * count)
+            limit = np.partition(exact(np.argpartition(low, some - 1)[:some]), count - 1)[count - 1]
+        who = np.flatnonzero((low <= limit) & (low < np.inf))
+        return sorted(zip(exact(who).tolist(), (self.ids[n] for n in who)))[:count]
+
+
 class Planner:
     def __init__(self, tracks, params, taste):
         self.p = {**DEFAULTS, **{k: v for k, v in params.items() if v is not None}}
@@ -134,8 +240,11 @@ class Planner:
         self.eff = {i: self._effective(t) for i, t in self.all.items()}
         self.pool = self._pool()
         self._range()
-        self.jitter = {i: self.rng.random() * (0.35 if self.p["seed"] else 0) for i in self.all}
         self.seg_cache = {}
+
+    @functools.cached_property
+    def jitter(self):
+        return {i: self.rng.random() * (0.35 if self.p["seed"] else 0) for i in self.all}
 
     # -- selezione ----------------------------------------------------------
     def _effective(self, t):
@@ -155,7 +264,7 @@ class Planner:
                 continue
             if t["is_fx"] or t.get("is_base") and t["genre"] not in p["genres"] or i in p["excluded"] or (t.get("vote") or 0) < 0:
                 continue
-            if p["genres"] and t["genre"] not in p["genres"]:
+            if p["genres"] and t["genre"] not in p["genres"] or p["only"] is not None and i not in p["only"]:
                 continue
             if not p["bpm_min"] - 0.5 <= self.eff[i] <= p["bpm_max"] + 0.5 or not self.eff[i]:
                 continue
@@ -257,6 +366,7 @@ class Planner:
         pool = [i for i in self.pool if i not in locked_ids and self.all[i]["same_as"] not in same]
         new_pct = self.p["new_pct"]
         news = sum(self.all[i]["is_new"] for i in pool)
+        crowd = Crowd(self, pool)
         beams, finished = [((), frozenset(), 0.0, 0.0, 0)], []
         while beams:
             grown = []
@@ -268,24 +378,18 @@ class Planner:
                     continue
                 prev = seq[-1] if seq else None
                 tail = self.seg(prev)[3] if prev else None
-                options = [locked[pos]] if pos in left else [i for i in pool if i not in used]
-                if not options and left:
-                    options = [locked[min(left)]]
-                if not options:
+                gone = [crowd.at[i] for i in used if i in crowd.at]
+                fixed = locked[pos] if pos in left else locked[min(left)] if left and len(gone) == len(pool) else None
+                if fixed is None and len(gone) == len(pool):
                     finished.append((cost / max(pos, 1) + 5 * (1 - elapsed / total), seq))
                     continue
-                scored = []
-                for i in options:
-                    c = self.step_cost(prev, i, elapsed, total, tail)
-                    if new_pct:
-                        missing = new_pct / 100 * (pos + 1) - fresh
-                        if self.all[i]["is_new"]:
-                            c += 0 if missing > 0.4 else 3.0
-                        elif missing > 0.4 and fresh < news:
-                            c += 3.0 * min(1.0, missing)
-                    scored.append((c, i))
-                scored.sort()
-                for c, i in scored[:BRANCH]:
+                missing = new_pct / 100 * (pos + 1) - fresh if new_pct else 0
+                of_new, of_old = (0 if missing > 0.4 else 3.0, 3.0 * min(1.0, missing) if missing > 0.4 and fresh < news else 0) if new_pct else (0, 0)
+                if fixed:
+                    scored = [(self.step_cost(prev, fixed, elapsed, total, tail) + (of_new if self.all[fixed]["is_new"] else of_old), fixed)]
+                else:
+                    scored = crowd.best(BRANCH, prev, elapsed, total, tail, gone, np.where(crowd.new, of_new, of_old) if new_pct else None)
+                for c, i in scored:
                     s, e = self.seg(i)[:2]
                     grown.append((seq + (i,), used | {i}, elapsed + max(5, e - s - self.fade(i, e - s)),
                                   cost + c, fresh + self.all[i]["is_new"]))
@@ -478,16 +582,8 @@ class Planner:
         total = max(rows[-1]["at"] + rows[-1]["play"], 1) if rows else 1
         now = rows[index]["at"] if index < len(rows) else total
         tail = self.seg(prev)[3] if prev else None
-        scored = []
-        for i in self.pool:
-            if self.all[i]["same_as"] in used:
-                continue
-            c = self.step_cost(prev, i, now, total, tail)
-            if nxt:
-                c += self.transition(i, nxt, self.seg(i)[3], self.seg(nxt)[2])[0]
-            scored.append((c, i))
-        scored.sort()
-        return [i for _, i in scored[:count]]
+        crowd = Crowd(self, [i for i in self.pool if self.all[i]["same_as"] not in used])
+        return [i for _, i in crowd.best(count, prev, now, total, tail, then=nxt)]
 
 
 def public(params):

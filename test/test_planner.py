@@ -57,6 +57,13 @@ harmonic = sum(P.key_step(by[a["id"]]["camelot"], by[b["id"]]["camelot"])[0] < 0
 check("auto varia i BPM", rows[-1]["bpm"] - rows[0]["bpm"] >= 15, f"{rows[0]['bpm']} -> {rows[-1]['bpm']}")
 check("auto segue le tonalita", harmonic >= 0.75 * (len(rows) - 1), f"{harmonic}/{len(rows) - 1}")
 
+crowd, before, tail = P.Crowd(p, p.pool), rows[3]["id"], p.seg(rows[3]["id"])[3]
+for n, i in enumerate(p.pool):
+    crowd.heads[n], crowd.tails[n] = p.seg(i)[2:]
+check("conto veloce uguale a quello di un brano solo", all(crowd.cost(x, 900, 2700, tail, whole=True).tolist() == [p.step_cost(x, i, 900, 2700, tail) for i in p.pool] for x in (before, None)))
+least = sorted((p.step_cost(before, i, 900, 2700, tail), i) for i in p.pool)[:10]
+check("i meno cari trovati senza guardarli tutti", P.Crowd(p, p.pool).best(10, before, 900, 2700, tail) == least)
+
 p, rows, dt = plan(minutes=30, bpm_min=0, bpm_max=10000, curve=[1, 0.5, 0])
 check("in discesa con 0-10000", rows[0]["bpm"] > rows[-1]["bpm"], f"{rows[0]['bpm']} -> {rows[-1]['bpm']}")
 p, rows, dt = plan(minutes=20, bpm_min=5000, bpm_max=10000)

@@ -8,6 +8,7 @@ $work = "$PSScriptRoot\build"
 $usc = "$root\uscita"
 $scritta = [regex]::Match([IO.File]::ReadAllText("$root\app\server.py"), '(?m)^VERSION = "([\d.]+)"').Groups[1].Value
 if (-not $Versione) { $Versione = $scritta }
+elseif ([IO.File]::ReadAllText("$root\app\server.py") -match '(?m)^BETA = True') { throw "La $Versione e ancora beta: metti BETA = False in app\server.py prima di pubblicarla" }
 if ($Versione -ne $scritta) { throw "Versione $Versione, ma app\server.py dice $scritta" }
 New-Item -ItemType Directory -Force -Path $env:TMP, $usc | Out-Null
 if ($Python) { $py = $Python }
@@ -35,14 +36,21 @@ if (-not (Test-Path "$app\_internal\ffmpeg.exe")) { throw "Programma incompleto:
 $lic = "$app\Licenze"
 New-Item -ItemType Directory -Force -Path $lic | Out-Null
 Copy-Item -LiteralPath "$root\LICENSE", "$root\LICENZE-DI-TERZI.md" -Destination $lic
+Copy-Item -Path "$PSScriptRoot\licenze\*.txt" -Destination $lic      # quelli che i pacchetti di pip non portano con se
+Copy-Item -Path "$work\pezzi\ffmpeg\*.txt", "$work\pezzi\fpcalc\*.txt" -Destination $lic
+Add-Content -LiteralPath "$lic\ffmpeg.txt" -Encoding ASCII -Value "", "SHA-256 of ffmpeg.exe", "  $((Get-FileHash -LiteralPath "$app\_internal\ffmpeg.exe" -Algorithm SHA256).Hash)"
+$pyLic = Join-Path (& $py -c "import sys; print(sys.base_prefix)") 'LICENSE.txt'
+Copy-Item -LiteralPath $pyLic -Destination "$lic\python.txt"
 $site = & $py -c "import sysconfig; print(sysconfig.get_paths()['purelib'])"
 foreach ($d in Get-ChildItem -LiteralPath $site -Directory -Filter *.dist-info) {
   $texts = Get-ChildItem -LiteralPath $d.FullName -Recurse -File | Where-Object Name -match '^(LICEN[CS]E|COPYING|NOTICE)'
   $n = 0
   foreach ($t in $texts) { $n++; Copy-Item -LiteralPath $t.FullName -Destination "$lic\$($d.Name -replace '\.dist-info$')$(if ($n -gt 1) { "-$n" }).txt" }
 }
+Copy-Item -LiteralPath "$site\onnxruntime\LICENSE" -Destination "$lic\onnxruntime.txt"
+Copy-Item -LiteralPath "$site\onnxruntime\ThirdPartyNotices.txt" -Destination "$lic\onnxruntime-ThirdPartyNotices.txt"
 $nodeLic = Join-Path (Split-Path (Get-Command node).Source) 'LICENSE'
-if (Test-Path $nodeLic) { Copy-Item -LiteralPath $nodeLic -Destination "$lic\node.txt" }
+Copy-Item -LiteralPath $nodeLic -Destination "$lic\node.txt"
 
 $csc = "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe"
 $src = "$PSScriptRoot\installatore"
@@ -60,6 +68,7 @@ Compile "$app\Disinstalla.exe" @()
 if ($LASTEXITCODE) { throw "Archivio non creato" }
 $setup = "$usc\Lorpbox-Setup-$Versione.exe"
 Compile $setup @("/resource:$work\programma.zip,programma.zip")
+Copy-Item -Path "$work\pezzi\ffmpeg\ffmpeg-sorgenti-*.zip", "$work\pezzi\fpcalc\fpcalc-sorgenti-*.zip" -Destination $usc      # la GPL e la LGPL li vogliono accanto all'installatore
 Remove-Item -LiteralPath $work -Recurse -Force
 "Pronto: $setup, $([math]::Round((Get-Item $setup).Length / 1MB)) MB"
 exit 0

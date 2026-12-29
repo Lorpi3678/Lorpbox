@@ -20,66 +20,115 @@ import analysis
 import bases
 import convert
 import discover
+import djlib
 import exporter
+import folders
 import genres
 import grab as grabs
 import lang
 import library
 import planner
+import reorder
 import sorter
+import tagger
 import trash
+import update
 import upgrade
 from taste import Taste
 
-VERSION = "1.0"          # la legge anche strumenti/installatore.ps1
+VERSION = "1.1"          # la legge anche strumenti/installatore.ps1
+BETA = False             # False quando si pubblica su GitHub
+LABEL = VERSION + " (beta)" * BETA
 WEB = os.path.join(getattr(sys, "_MEIPASS", os.path.dirname(os.path.abspath(__file__))), "web")
 PLAYABLE = {".mp3": "audio/mpeg", ".m4a": "audio/mp4", ".aac": "audio/aac", ".wav": "audio/wav",
             ".flac": "audio/flac", ".ogg": "audio/ogg", ".opus": "audio/ogg"}
 
 
+class NewGenre(ValueError):
+    """Genere scritto a mano che non ha ancora una cartella: si crea solo dopo la conferma."""
+    def __init__(self, name):
+        super().__init__("Genere nuovo: conferma per creare la cartella.")
+        self.name = name
+
+
 class App:
-    def __init__(self, data_dir, home):
-        self.data_dir = data_dir
+    def __init__(self, data_dir, home, real=None, base=None):
+        """`real`: sono i dati veri, non una copia di prova. `base`: dove proporre le cartelle la prima volta."""
+        self.data_dir, self.base = data_dir, base or home
+        self.real = library.within(data_dir, home) if real is None else real
         self.lib = library.Library(data_dir)
-        self.lib.backup(os.path.join(data_dir, "backup"))    # prima che qualcosa la cambi
+        self.lib.backup(folders.inner(data_dir, "backup"))    # prima che qualcosa la cambi
         self.token = secrets.token_urlsafe(24)
-        self.pick_folder = self.pick_file = self.pick_media = None            # impostate dalla finestra
+        self.pick_folder = self.pick_file = self.pick_media = self.pick_library = None            # impostate dalla finestra
         self.live_window = None
+        self._taste, self.sent, self.sent_lock = (None, None), (0, {}), threading.Lock()      # gusti gia calcolati; brani che l'interfaccia ha gia
+        self.dropped = None                                  # impostata dalla finestra: i percorsi di cio che ci hai trascinato sopra
         self.export_state = {"running": False}
         self.lock = threading.Lock()
-        defaults = {"roots": [], "new_root": os.path.join(home, "Musica nuova"),
-                    "out_root": os.path.join(home, "Scalette"), "seeds": [], "listens_on": False,
+        saved = self.lib.get("settings", {})
+        lang.use(saved.get("lang") or lang.system())
+        # Chi usava gia l'app tiene le cartelle che ha; gli altri le scelgono al primo avvio e fino ad allora non se ne crea nessuna.
+        before = not self.lib.get("ready") and ("new_root" in saved or bool(self.lib.db.execute("SELECT 1 FROM tracks LIMIT 1").fetchone()))
+        self.ready = before or bool(self.lib.get("ready"))
+        defaults = {**(folders.legacy(home) if before else folders.propose(self.base, lang.now)), "roots": [], "layout": folders.LAYOUTS[0],
+                    "seeds": [], "listens_on": False,
                     "listens_user": "", "names": "dj", "format": "auto",
                     "level": True, "rekordbox": False, "mix": False,
-                    "better_root": os.path.join(home, "Versioni migliori"), "watch": [],
-                    "free_via": "app", "paid": False, "soulseek": "", "auto_sort": True, "auto_better": True, "widths": {}, "theme": "auto", "lang": lang.system()}
-        saved = self.lib.get("settings", {})
-        self.settings = {**defaults, **{k: v for k, v in saved.items() if k in defaults}}
+                    "watch": [], "discogs": "", "acoustid": "", "lastfm": "",
+                    "free_via": "app", "paid": False, "soulseek": "", "auto_sort": True, "auto_better": True, "auto_update": True, "widths": {}, "theme": "auto", "lang": lang.system()}
+        self.settings = self.lib.settings = {**defaults, **{k: v for k, v in saved.items() if k in defaults}}
         self.lang_chosen = "lang" in saved          # finche non la scegli, la lingua segue Windows
-        lang.use(self.settings["lang"])
-        self.download_root = os.path.join(home, "Download")
-        self.torrent_root = os.path.join(self.download_root, "Torrent")
+        self.relaunch = None                       # impostata dalla finestra: riapre il programma con i dati nella cartella scelta
+        self.wish = {}                             # brani da ordinare: il genere che avrebbero se ci fosse la cartella
+        self.reorder = reorder.Reorder(self)
         self.checked, self.by_hand = {}, set()     # confronti gia fatti; file scelti a mano
         self.measured = {}                         # qualita dei file scaricati
         self.media = {}                            # file scelti da convertire
         self.check_lock, self.hear_lock, self.swap_lock, self.rescan = threading.Lock(), threading.Lock(), threading.Lock(), False
         self.exact_lock = threading.Lock()
         self.home, self.bases, self.base_lock = home, {}, threading.Lock()    # basi di prova, non ancora salvate
+        gone = saved.get("download_root") or before and os.path.join(home, folders.OLD_DOWNLOAD)
+        if gone:                                             # adesso i download vanno subito tra i brani: quella di prima si guarda finche c'e
+            self.lib.toggle("download_old", [gone], True)
         self._follow_home(home)
-        for old in glob.glob(os.path.join(glob.escape(os.path.join(data_dir, "temporanei")), "base-*")):
+        if before:
+            self.save_settings({})
+            self.lib.put("ready", True)
+        for old in glob.glob(os.path.join(glob.escape(folders.inner(data_dir, "temp")), "base-*")):
             os.remove(old)                                   # prove dell'ultima volta, mai salvate
         for kind in ("*.mp3", "*.wav"):
-            for old in glob.glob(os.path.join(glob.escape(os.path.join(data_dir, "ascolto")), kind)):
+            for old in glob.glob(os.path.join(glob.escape(folders.inner(data_dir, "listen")), kind)):
                 os.remove(old)
-        self.lib.skip = os.path.join(home, "Cestino")
-        self.trash = trash.Trash(self.lib, self.lib.skip)
-        self.expired = self.trash.expire()                   # uscite da sole dal cestino, da dire una volta
+        self.trash = trash.Trash(self.lib, self.settings["trash_root"])
+        self.dj = djlib.Importer(self)
+        self._skips()
+        self.lib.shelf = tagger.Store(self.lib)
+        self.tagger = tagger.Worker(self.lib, self.lib.shelf, tagger.Ear(os.path.join(data_dir, "models")), self.tracks, self._learn, self._heard,
+                                    lambda: {k: self.settings[k] for k in self.KEYS}, lambda: self.lib.status["running"] or self.reorder.state["running"])
+        self.tagger.adopt(self.settings["new_root"])
+        self.genre_stamp = 0                                 # cambia quando la coda ha dato dei generi: l'interfaccia si aggiorna
+        self.expired = self.trash.expire() if self.real else []                   # uscite da sole dal cestino, da dire una volta
         self.grabber = grabs.Grabber(self)
+        self.updater = update.Updater(self, VERSION, self.real and getattr(sys, "frozen", False), BETA)
+        self.working, self.work_lock = 0, threading.Lock()    # conversioni e copie che un riavvio lascerebbe a meta
         self.filed, self.tidy_lock = [], threading.Lock()    # brani archiviati da soli, da dire una volta
         self.bettered, self.on_air = [], (0.0, set())        # brani migliorati da soli; brani che stai ascoltando
         if self.lib.get("nofree_of") != 2:                   # con YouTube Music e lo scambio automatico vale la pena ricercarli
             self.lib.put("nofree", [])
             self.lib.put("nofree_of", 2)
+
+    @property
+    def torrent_root(self):
+        """Gli album a meta stanno fuori dai brani: ci entrano solo quando sono interi."""
+        return os.path.join(folders.inner(self.data_dir, "temp"), "Torrent")
+
+    def _old_downloads(self):
+        """Le cartelle dei download delle versioni di prima: si guardano finche ci sono, ma non ci va piu niente."""
+        return [p for p in self.lib.get("download_old", []) if os.path.isdir(p) and not library.within(self.settings["new_root"], p)]
+
+    def _skips(self):
+        """Mai letti come libreria, anche se stanno dentro una cartella musicale."""
+        self.lib.skip = [*self.trash.folders(), *self._old_downloads(), self.settings["out_root"], self.data_dir]
 
     # -- archivio automatico --------------------------------------------------
     def keep_tidy(self, pause=12):
@@ -91,13 +140,33 @@ class App:
                 except Exception:
                     continue                                 # disco staccato o file occupato: ci riprova dopo
         threading.Thread(target=loop, daemon=True).start()
+        self.tagger.start()
+
+    def _learn(self, songs, slow):
+        """Le etichette degli artisti di un gruppo di brani; falso se qualcosa va richiesto piu tardi."""
+        for _ in range(8):                                   # MusicBrainz risponde per dieci artisti alla volta
+            if not sorter.unknown(self.lib, songs):
+                return True
+            if not sorter.learn(self.lib, songs, slow):
+                return False
+        return not sorter.unknown(self.lib, songs)
+
+    def _heard(self, _):
+        self.grabber.settle()                                # i brani nuovi vanno nella loro cartella
+        self.genre_stamp += 1
+
+    def genres_again(self, _):
+        """Riclassifica tutti i brani archiviati dall'app. Quelli scelti dall'utente non cambiano."""
+        n = self.lib.shelf.again()
+        self.tagger.wake.set()
+        return {"count": n}
 
     def resume(self):
-        if library.within(self.data_dir, self.home):         # con dati copiati per una prova non si scarica niente da soli
+        if self.real:                                        # con dati copiati per una prova non si scarica niente da soli
             self.grabber.resume()
 
     def tidy(self):
-        if not library.within(self.data_dir, self.home):
+        if not self.real or not self.ready:
             return                                           # dati copiati per una prova: le cartelle vere non si toccano
         if self.lib.status["running"] or not self.tidy_lock.acquire(blocking=False):
             return
@@ -143,7 +212,7 @@ class App:
     # -- scaricatore ------------------------------------------------------------
     def grab(self, body):
         """Un link o un titolo scritto dall'utente; oppure un brano preciso scelto in un elenco dell'app."""
-        genre = (body.get("genre") or "").strip()
+        genre = self.genre(body.get("genre"), body.get("genre_ok"))
         if body.get("songs"):
             songs = [{"title": s["title"].strip()[:200], "artist": (s.get("artist") or "").strip()[:200], "seconds": s.get("seconds") or 0, "hint": s.get("hint") or "",
                       **({k: s.get(k) or "" for k in ("url", "source", "cover")} if grabs.source(s.get("url") or "") in ("youtube", "soundcloud") else {})}
@@ -165,7 +234,9 @@ class App:
         self.on_air = (time.time(), set(body.get("on") or []))
         filed, self.filed = self.filed, []
         bettered, self.bettered = self.bettered, []
-        return {"rows": self.grabber.rows(), "active": self.grabber.active(), "batch": self.grabber.batch, "stamp": self.grabber.stamp, "filed": filed, "bettered": bettered}
+        return {"rows": self.grabber.rows(), "active": self.grabber.active(), "batch": self.grabber.batch, "stamp": self.grabber.stamp, "filed": filed, "bettered": bettered,
+                "update": self.updater.tell(),
+                "tagger": {**self.tagger.status, "note": lang.say(self.tagger.status["note"]), "stamp": self.genre_stamp}}
 
     def grab_do(self, body):
         do = body["do"]
@@ -178,6 +249,19 @@ class App:
         if do == "clear-stopped":
             return self.grabber.clear(True)
         return self.grabber.act(body["key"], do, body.get("url"))
+
+    # -- aggiornamento dell'app -------------------------------------------------
+    def update_check(self, _):
+        return self.updater.check()
+
+    def update_go(self, _):
+        return self.updater.install(self.grabber.active() or self.working or self.export_state["running"] or self.reorder.state["running"])
+
+    def update_page(self, _):
+        page = (self.updater.info or {}).get("page")
+        if page:
+            webbrowser.open(page)
+        return {}
 
     def grab_others(self, body):
         return self.grabber.others(body["key"])
@@ -195,19 +279,22 @@ class App:
 
     def _follow_home(self, home):
         """Se la cartella dell'app cambia nome o disco, i percorsi al suo interno la seguono."""
-        if not library.within(self.data_dir, home):
+        inside = library.within(self.data_dir, home)
+        if not inside and not self.real:
             return
         before = self.lib.get("home")
-        if not before and os.path.basename(self.settings["new_root"]) == "Musica nuova":
+        if not before and folders.default_name("new_root", os.path.basename(self.settings["new_root"])):
             before = os.path.dirname(self.settings["new_root"])
-        if before and os.path.normcase(before) != os.path.normcase(home):
+        # Con i dati altrove (%APPDATA%) due copie del programma li dividono: i percorsi si cambiano solo se la cartella di prima non c'e piu.
+        if self.ready and before and os.path.normcase(before) != os.path.normcase(home) and (inside or not os.path.isdir(before)):
             def move(p):
                 return home + p[len(before):] if library.within(p, before) else p
-            changes = {k: move(self.settings[k]) for k in ("new_root", "out_root", "better_root")}
+            changes = {k: move(self.settings[k]) for k in folders.KEYS}
             changes.update({k: [move(p) for p in self.settings[k]] for k in ("roots", "watch")})
             self.lib.move_home(before, home)
-            self.lib.put("better_old", [move(p) for p in self.lib.get("better_old", [])])
-            self.lib.put("trash", [{**r, "files": [{**f, "from": move(f["from"]), "root": move(f["root"])} for f in r["files"]]} for r in self.lib.get("trash", [])])
+            for k in ("better_old", "download_old"):
+                self.lib.put(k, [move(p) for p in self.lib.get(k, [])])
+            self.lib.put("trash", [{**r, "files": [{**f, "from": move(f["from"]), "root": move(f["root"]), **({"in": move(f["in"])} if f.get("in") else {})} for f in r["files"]]} for r in self.lib.get("trash", [])])
             self.lib.put("sorted", [os.path.normcase(move(k)) for k in self.lib.get("sorted", [])])
             self.save_settings(changes)
         self.lib.put("home", home)
@@ -217,35 +304,98 @@ class App:
             if k in self.settings and type(v) is type(self.settings[k]):
                 self.settings[k] = v
         self.lang_chosen = self.lang_chosen or "lang" in changes
-        self.lib.put("settings", {k: v for k, v in self.settings.items() if k != "lang" or self.lang_chosen})
+        self.lib.put("settings", {k: v for k, v in self.settings.items() if (k != "lang" or self.lang_chosen)
+                                  and (self.ready or k not in (*folders.KEYS, "unsorted"))})      # quelle proposte non sono ancora scelte
 
-    def tracks(self, full=False):
-        return self.lib.tracks(self.settings["new_root"], full)
+    def tracks(self, full=False, guests=False):
+        return self.lib.tracks(self.settings["new_root"], full, guests=guests)
 
     def taste(self, tracks):
-        listens = self.lib.get("listens", {}) if self.settings["listens_on"] else {}
-        return Taste(tracks, self.lib.events(), self.settings["seeds"], listens)
+        """I gusti si ricalcolano solo se cambia qualcosa; ogni ora, perche gli ascolti vecchi contano sempre meno."""
+        marks = [*(self.lib.marks[k] for k in ("tracks", "imported", "track_genres", "better", "dropped", "events", "listens")), len(tracks),
+                 self.settings["listens_on"], list(self.settings["seeds"]), time.time() // 3600]
+        if self._taste[0] != marks:
+            listens = self.lib.get("listens", {}) if self.settings["listens_on"] else {}
+            self._taste = (marks, Taste(tracks, self.lib.events(), self.settings["seeds"], listens))
+        return self._taste[1]
 
     # -- risposte -----------------------------------------------------------
-    def state(self, _):
-        tracks = self.tracks()
+    UNSEEN = ("path", "album", "tag_genre", "folder_genre", "genre_mine", "genre_from", "analyzed_seconds", "full_start", "full_end", "sound_end")
+
+    def _news(self, tracks, have):
+        """Con migliaia di brani si mandano solo quelli cambiati dall'ultima risposta. `have`: il numero di quella che l'interfaccia ha."""
+        with self.sent_lock:
+            stamp, before = self.sent
+            now = {t["id"]: t for t in tracks}
+            self.sent = (stamp + 1, now)
+        if not stamp or have != stamp:
+            return {"stamp": stamp + 1, "whole": True, "tracks": tracks}
+        return {"stamp": stamp + 1, "tracks": [t for i, t in now.items() if before.get(i) != t], "gone": [i for i in before if i not in now]}
+
+    def state(self, body):
+        tracks = self.tracks(guests=True)
+        suggested = self._suggested(tracks)
         taste, nofree = self.taste(tracks), {*self.lib.get("nofree", []), *self.lib.get("stay", [])}
         for t in tracks:
             t["taste"] = round(taste.score(t), 2)
             t["nofree"] = t["id"] in nofree
-            t.pop("path")
-        return {"tracks": tracks, "settings": self.settings, "scan": self.lib.status, "sets": self.lib.sets(),
+            for k in self.UNSEEN:
+                t.pop(k, None)
+        return {"ready": self.ready, "places": {**folders.propose(self.base, lang.now), "data": self.data_dir}, "layouts": folders.LAYOUTS,
+                "suggested": suggested, "undo": self.reorder.can_undo(),
+                **self._news(tracks, (body or {}).get("have")), "guests": self.lib.guest_rows(), "settings": self.settings, "scan": self.lib.status, "sets": self._sets(),
                 "taste": {"artists": taste.top_artists(12), "genres": taste.top_genres(), "signals": taste.signals},
                 "listens": len(self.lib.get("listens", {})), "desktop": bool(self.pick_folder),
-                "wanted": self.lib.get("wanted", []), "genres": genres.catalogue(),
-                "downloads": discover.downloads_folder(), "download_root": self.download_root,
+                "wanted": self.lib.get("wanted", []), "genres": genres.catalogue(), "aliases": tagger.aliases(),
+                "watched": [discover.downloads_folder(), *self._old_downloads(), *self.settings["watch"]],
                 "qbittorrent": bool(discover.qbittorrent_exe()),
                 "soulseek": discover.soulseek_exe(self.home, self.settings["soulseek"]),
                 "offers": {k: self._offer(v["rows"]) for k, v in self.lib.get("offers", {}).items()},
-                "draft": self.lib.get("draft"), "trash": len(self.lib.get("trash", [])), "expired": self._expired()}
+                "draft": self._renamed(self.lib.get("draft")), "trash": len(self.lib.get("trash", [])), "expired": self._expired()}
+
+    def _sets(self):
+        """Delle playlist importate, che possono avere migliaia di brani, si manda solo quanti sono: l'elenco si chiede con `list`."""
+        return [{**s, "body": {"list": s["body"]["list"], "count": len(s["body"]["rows"])} if s["body"].get("list") else self._renamed(s["body"])} for s in self.lib.sets()]
+
+    def list_ids(self, body):
+        return {"ids": [r["id"] for r in self.lib.set_rows(int(body["id"]))]}
+
+    def _renamed(self, body):
+        """Le scalette salvate prima che i generi cambiassero nome li scelgono ancora."""
+        p = (body or {}).get("params") or {}
+        if p.get("genres"):
+            body["params"] = {**p, "genres": [genres.canon(g, self.lib.unsorted()) for g in p["genres"]]}
+        return body
+
+    def _suggested(self, tracks):
+        """Generi riconosciuti ma senza cartella, con quanti brani aspettano."""
+        out, here = {}, {t["id"] for t in tracks if genres.vague(t["folder_genre"])}
+        for tid, g in self.wish.items():
+            if tid in here:
+                out[g] = out.get(g, 0) + 1
+        return [{"genre": g, "count": n} for g, n in sorted(out.items(), key=lambda x: (-x[1], x[0]))]
+
+    def genre(self, text, ok=False):
+        """Il genere scritto a mano. Se non ha una cartella serve la conferma, e fino ad allora non cambia niente."""
+        text = genres.canon(" ".join((text or "").split()), self.lib.unsorted())
+        if genres.vague(text):
+            return text and genres.UNSORTED
+        name = text if folders.has(self.lib, self.settings["new_root"], text) else genres.resolve(text)
+        if not folders.known(self.lib, self.settings["new_root"], name):
+            if ok is not True and name not in (ok or ()):
+                raise NewGenre(name)
+            self.lib.toggle("genres_ok", [name], True)
+        return name
+
+    def genre_ok(self, body):
+        """Crea la cartella di un genere proposto: i brani che aspettavano ci vanno da soli."""
+        name = self.genre(body["genre"], True)
+        if self.real:
+            self.grabber.settle()
+        return {"genre": name}
 
     def _expired(self):
-        gone, self.expired = self.expired + self.trash.expire(), []
+        gone, self.expired = self.expired + (self.trash.expire() if self.real else []), []
         return gone
 
     # -- cestino ------------------------------------------------------------
@@ -259,12 +409,19 @@ class App:
     def _calm(self):
         if self.lib.status["running"]:
             raise ValueError("Analisi della libreria in corso: riprova al termine.")
+        if self.reorder.state["running"]:
+            raise ValueError("Riordino in corso: attendi la fine.")
 
     def trash_put(self, body):
         self._calm()
         t = self._track(body["id"])
+        if t["guest"]:
+            raise ValueError("I file delle cartelle trascinate non si toccano.")
         sorter.forget(self.lib, t, self._files(windows=False))
         r = self.trash.put(t, self._roots())
+        mine = self.lib.get("kept", {}).get(t["id"])
+        if mine:                                             # la copia migliore non ti e piaciuta: non si ricerca da sola
+            self.set_nofree(mine, True)
         return {"key": r["key"], "title": r["title"], "count": len(r["files"])}
 
     def trash_restore(self, body):
@@ -306,8 +463,8 @@ class App:
             return convert.measure(path)
 
     def media_convert(self, body):
-        path = convert.run(self._media(body["key"]), self.settings["new_root"], body.get("artist", ""), body["title"],
-                           (body.get("genre") or "").strip(), body.get("format", "mp3"))
+        src, genre = self._media(body["key"]), self.genre(body.get("genre"), body.get("genre_ok"))
+        path = convert.run(src, self.settings["new_root"], body.get("artist", ""), body["title"], genre, body.get("format", "mp3"), lib=self.lib)
         tid = self.lib.add_file(path, self.settings["new_root"])
         if not tid:
             raise ValueError("Impossibile leggere il file convertito.")
@@ -315,14 +472,15 @@ class App:
 
     def scan(self, _):
         self.rescan = True                                   # se una lettura e in corso, ne parte un'altra appena finisce
-        if self.lib.status["running"]:
+        if self.lib.status["running"] or self.reorder.state["running"] or not self.ready:
             return {}
-        for k in ("new_root", "better_root"):
-            os.makedirs(self.settings[k], exist_ok=True)
 
         def go():
             while self.rescan and not self.lib.stop.is_set():
                 self.rescan = False
+                for g in list(self.lib.guests):              # intanto e entrata nella libreria dalle Impostazioni
+                    if any(library.within(g, r) for r in self._roots()):
+                        self.lib.forget(g)
                 if not self.lib.scan(self.settings["roots"] + [self.settings["better_root"], *self.lib.get("better_old", [])], self.settings["new_root"]):
                     return
         job = threading.Thread(target=go, daemon=True)
@@ -333,9 +491,45 @@ class App:
             time.sleep(0.01)
         return {}
 
+    def drop(self, body):
+        """Cartelle trascinate nella finestra: si leggono dove sono e valgono finche il programma e aperto. I percorsi li da Windows, non la pagina."""
+        if self.reorder.state["running"]:
+            raise ValueError("Riordino in corso: attendi la fine.")
+        paths = [os.path.abspath(p) for p in (self.dropped(int(body["count"])) if self.dropped else [])]
+        self.dj.dropped = next((p for p in paths if djlib.kind(p)), None)
+        if self.dj.dropped:                                  # la libreria di un altro programma: prima si dice cosa contiene
+            return {"opened": [], "known": [], "dj": True}
+        paths = [p for p in paths if os.path.isdir(p)]
+        if not paths:
+            raise ValueError("Trascina una cartella, non i singoli file.")
+        name = lambda p: os.path.basename(p) or p
+        inside = lambda p, where: any(library.within(p, x) for x in where)
+        fresh = []
+        for p in paths:                                      # prima si controllano tutte, poi si aprono
+            if inside(p, (*self.trash.folders(), self.data_dir)):
+                raise ValueError("Questa cartella serve a Lorpbox: scegline un'altra.")
+            if inside(p, (*self._roots(), *self.lib.guests)):
+                continue
+            if not any(os.path.splitext(f)[1].lower() in library.EXTS for _, _, files in os.walk(p) for f in files):
+                raise ValueError(f"Nessuna canzone in “{name(p)}”.")
+            fresh.append(p)
+        for p in fresh:
+            for g in [g for g in self.lib.guests if library.within(g, p)]:
+                self.lib.forget(g)                           # adesso e dentro quella piu grande
+            with self.lib.lock:
+                self.lib.guests.append(p)
+        if fresh:
+            self.scan(None)
+        return {"opened": [name(p) for p in fresh], "known": [name(p) for p in paths if p not in fresh]}
+
+    def drop_close(self, body):
+        return {"ids": self.lib.forget(str(body["path"]))}
+
     def _planner(self, body):
-        tracks = self.tracks(full=True)
+        tracks = self.tracks(full=True, guests=True)
         params = planner.public(body.get("params", {}))
+        only = body.get("params", {}).get("list")
+        params["only"] = set(self.list_ids({"id": only})["ids"]) if only else None
         self.lib.follow(body.get("seq"))
         self.lib.follow(body.get("params", {}).get("locked"))
         return planner.Planner(tracks, params, self.taste(tracks))
@@ -379,7 +573,7 @@ class App:
             if 20 <= c["bpm"] <= 400 and path and os.path.isfile(path):
                 c.update(analysis.regrid(path, c["bpm"], bool(body.get("tap"))))
         if "shift" in c:
-            t = next(x for x in self.tracks() if x["id"] == body["id"])
+            t = self._track(body["id"])
             move, only_bar = float(c.pop("shift")), c.pop("only_bar", False)
             for k in ("bar", "phrase") if only_bar else ("first_beat", "bar", "phrase"):
                 c[k] = round(t.get(k, t.get("first_beat", 0)) + move, 3)
@@ -388,13 +582,16 @@ class App:
             if not k:
                 raise ValueError("Tonalità non valida: usa per esempio 5A o 10B.")
             c["camelot"] = f"{k[0]}{k[1]}"
+        if c.get("genre"):                                   # un brano di una cartella trascinata non si sposta: non serve nessuna cartella
+            c["genre"] = genres.resolve(c["genre"]) if body["id"].startswith(library.GUEST) else self.genre(c["genre"], body.get("genre_ok"))
         if "format" in c and not exporter.valid_format(c["format"]):
             raise ValueError("Formato non valido.")
         self.lib.edit(body["id"], c)
         if "genre" in c:
+            self.tagger.wake.set()
             threading.Thread(target=self.tidy, daemon=True).start()      # il file va nella cartella del genere nuovo
-        t = next((x for x in self.tracks() if x["id"] == body["id"]), {})
-        keep = (*self.GRID, "camelot", "fixed_bpm", "fixed_key", "vote", "genre")
+        t = next(iter(self.lib.tracks(self.settings["new_root"], only=body["id"])), {})
+        keep = (*self.GRID, "camelot", "fixed_bpm", "fixed_key", "vote", "genre", "genre_lock", "genre_conf", "genre_alts")
         return {"track": {k: t[k] for k in keep if k in t}}
 
     def event(self, body):
@@ -410,14 +607,14 @@ class App:
     def set_save(self, body):
         name = exporter.clean_name(body["name"])[:80]
         self.lib.follow(body["body"].get("rows"))
-        return {"id": self.lib.save_set(name, body["body"], body.get("id")), "sets": self.lib.sets()}
+        return {"id": self.lib.save_set(name, body["body"], body.get("id")), "sets": self._sets()}
 
     def set_delete(self, body):
         self.lib.delete_set(int(body["id"]))
-        return {"sets": self.lib.sets()}
+        return {"sets": self._sets()}
 
     def estimate(self, body):
-        by = {t["id"]: t for t in self.tracks()}
+        by = {t["id"]: t for t in self.tracks(guests=True)}
         rows = [r for r in self.lib.follow(body["rows"]) if r["id"] in by]
         size = exporter.estimate([by[r["id"]] for r in rows],
                                  [r.get("format") or self.settings["format"] for r in rows])
@@ -433,7 +630,7 @@ class App:
             if self.export_state["running"]:
                 raise ValueError("Un'esportazione è già in corso.")
             self.export_state = {"running": True, "done": 0, "total": len(body["rows"]), "current": ""}
-        by = {t["id"]: t for t in self.tracks()}
+        by = {t["id"]: t for t in self.tracks(guests=True)}
         name = exporter.clean_name(body["name"])
         self.lib.follow(body["rows"])
 
@@ -444,7 +641,7 @@ class App:
             try:
                 res = exporter.export(body["rows"], by, name, self.settings["out_root"],
                                       self.settings["roots"] + [self.settings["new_root"], self.settings["better_root"],
-                                                                self.download_root],
+                                                                *self._old_downloads()],
                                       self.settings["names"], self.settings["format"], progress,
                                       self.settings["rekordbox"], self.settings["mix"], self.settings["level"])
                 for r in body["rows"]:
@@ -461,9 +658,7 @@ class App:
     THEMES = {"auto": "light dark", "light": "light", "dark": "dark"}    # colori dell'interfaccia, come li vuole il CSS
 
     def set_settings(self, body):
-        for k in ("new_root", "out_root", "better_root"):
-            if k in body and not os.path.isabs(body[k]):
-                raise ValueError("Inserisci il percorso completo della cartella.")
+        body = {k: v for k, v in body.items() if self.ready or k not in (*folders.KEYS, "unsorted", "roots")}      # le prime volte si passa da set_up
         for k in ("roots", "watch"):
             if k in body:
                 body[k] = [os.path.abspath(r) for r in body[k] if r.strip()]
@@ -474,11 +669,9 @@ class App:
             uniq = list({os.path.normcase(r): r for r in body["roots"]}.values())
             body["roots"] = [r for r in uniq if not any(r is not o and library.within(r, o) for o in uniq)]
         now = {**self.settings, **body}
-        moved = any(k in body and body[k] != self.settings[k] for k in ("roots", "new_root", "better_root"))
-        for k, what in (("new_root", "dei brani nuovi"), ("better_root", "delle versioni migliori")):
-            other = now["better_root" if k == "new_root" else "new_root"]
-            if moved and any(library.within(now[k], r) or library.within(r, now[k]) for r in [*now["roots"], other]):
-                raise ValueError(f"La cartella {what} deve essere separata dalle altre cartelle musicali.")
+        if any(k in body and body[k] != self.settings[k] for k in (*folders.KEYS, "roots", "unsorted", "layout")):
+            self._check_folders(now)
+            body.update({k: now[k] for k in (*folders.KEYS, "unsorted") if k in body})
         slsk = body.get("soulseek")
         if slsk and not (os.path.isabs(slsk) and os.path.basename(slsk).lower() == "soulseekqt.exe" and os.path.isfile(slsk)):
             raise ValueError("Soulseek: inserisci il percorso completo di SoulseekQt.exe o lascia il campo vuoto.")
@@ -488,9 +681,79 @@ class App:
             raise ValueError("Scelta non valida.")
         if now["better_root"] != self.settings["better_root"] and os.path.isdir(self.settings["better_root"]):
             self.lib.toggle("better_old", [self.settings["better_root"]], True)      # le versioni gia messe li restano in uso
+        if now["unsorted"] != self.settings["unsorted"]:
+            self.lib.toggle("unsorted_old", [self.settings["unsorted"]], True)
+        if now["trash_root"] != self.settings["trash_root"]:
+            self.trash.change(now["trash_root"])
+        fresh = any(body.get(k, "").strip() not in ("", self.settings[k].strip()) for k in self.KEYS)
         self.save_settings(body)
+        self.tagger.renew()
+        if fresh:                                            # con una fonte in piu vale la pena rifare i generi automatici
+            self.genres_again({})
+        self._skips()
         lang.use(self.settings["lang"])
         return {"settings": self.settings}
+
+    KEYS = ("discogs", "acoustid", "lastfm")                 # chiavi gratuite dell'utente per riconoscere i generi
+    WHAT = {"new_root": "dei brani nuovi", "better_root": "delle versioni migliori", "out_root": "delle scalette esportate",
+            "trash_root": "del cestino"}
+
+    def _check_folders(self, now):
+        """Percorsi interi e separati: una cartella dell'app puo stare dentro la libreria, mai il contrario ne una dentro l'altra."""
+        for k in folders.KEYS:
+            if not os.path.isabs(now[k].strip()):
+                raise ValueError("Inserisci il percorso completo della cartella.")
+            now[k] = os.path.abspath(now[k].strip())
+        for k, what in self.WHAT.items():
+            others = [now[o] for o in folders.KEYS if o != k]
+            if any(library.within(r, now[k]) for r in [*now["roots"], *others]) or k == "out_root" and any(library.within(now[k], r) for r in now["roots"]):
+                raise ValueError(f"La cartella {what} deve essere separata dalle altre cartelle musicali.")
+        now["unsorted"] = now["unsorted"].strip()
+        if not now["unsorted"] or discover.safe_name(now["unsorted"], 60) != now["unsorted"] or genres.listed(genres.resolve(now["unsorted"])):
+            raise ValueError("Nome non valido per la cartella dei brani da ordinare.")
+        if now["layout"] not in folders.LAYOUTS:
+            raise ValueError("Scelta non valida.")
+
+    def set_up(self, body):
+        """Primo avvio: l'utente ha confermato le cartelle. Solo adesso si creano."""
+        if self.ready:
+            raise ValueError("Le cartelle sono già state scelte: cambiale nelle Impostazioni.")
+        now = {**self.settings, **folders.propose(self.base, lang.now), **{k: v for k, v in body.items() if k in (*folders.KEYS, "unsorted", "layout", "roots") and v}}
+        now["roots"] = [os.path.abspath(r) for r in now["roots"] if r.strip()]
+        for r in now["roots"]:
+            if not os.path.isdir(r):
+                raise ValueError(f"Cartella non trovata: {r}")
+        self._check_folders(now)
+        data = os.path.abspath((body.get("data") or "").strip() or self.data_dir)
+        if body.get("data") and not os.path.isabs(body["data"].strip()):
+            raise ValueError("Inserisci il percorso completo della cartella.")
+        away = os.path.normcase(data) != os.path.normcase(os.path.abspath(self.data_dir))
+        if away and any(library.within(data, r) for r in now["roots"]):
+            raise ValueError("La cartella dei dati deve stare fuori dalla libreria musicale.")
+        for k in folders.KEYS:
+            os.makedirs(now[k], exist_ok=True)
+        lib = library.Library(data) if away else self.lib
+        if not lib.get("ready"):                             # una cartella di dati gia usata tiene le sue impostazioni
+            lib.put("settings", now)
+            lib.put("ready", True)
+        if away:
+            lib.db.close()
+            folders.set_data_dir(data)
+            if self.relaunch:
+                threading.Timer(1, self.relaunch).start()
+            return {"restart": True, "auto": bool(self.relaunch)}
+        self.ready = True
+        self.settings.update(now)
+        self.lang_chosen = True
+        self.trash.folder = now["trash_root"]
+        self._skips()
+        self.lib.put("home", self.home)
+        return {"restart": False}
+
+    def subfolders(self, body):
+        """Cartelle gia presenti nella libreria (o nel percorso scritto), da scegliere senza cercarle a mano."""
+        given = [p for p in body.get("paths") or self.settings["roots"] if os.path.isabs(p) and os.path.isdir(p)]
+        return {"folders": sorted(dict.fromkeys(f for p in map(os.path.abspath, given) for f in (p, *folders.subfolders(p))), key=str.lower)[:800]}
 
     def live(self, body):
         """Finestra piccola e sempre in primo piano, da tenere accanto al programma con cui mixi."""
@@ -498,12 +761,14 @@ class App:
             self.live_window(bool(body.get("on")))
         return {"window": bool(self.live_window)}
 
+    def dj_pick(self, _):
+        return {"path": self.pick_library() if self.pick_library else None}
+
     def pick(self, _):
         return {"path": self.pick_folder() if self.pick_folder else None}
 
     def open_folder(self, body):
-        allowed = [self.settings["out_root"], self.settings["new_root"], self.settings["better_root"], self.download_root,
-                   *self.settings["roots"]]
+        allowed = [*(self.settings[k] for k in folders.KEYS), *self.settings["roots"]]
         path = os.path.abspath(body["path"])
         if os.path.isdir(path) and any(exporter.inside(path, a) for a in allowed):
             subprocess.Popen(["explorer", path])
@@ -563,8 +828,8 @@ class App:
         return {"tracks": discover.free_tracks(body["id"])}
 
     def free_download(self, body):
-        path = discover.download_free(body["id"], body["file"], body.get("artist"), body.get("title"),
-                                      self.settings["new_root"], body.get("genre"))
+        path = discover.download_free(self.lib, body["id"], body["file"], body.get("artist"), body.get("title"),
+                                      self.settings["new_root"], self.genre(body.get("genre"), body.get("genre_ok")))
         self.scan(None)
         return {"name": os.path.basename(path)}
 
@@ -644,20 +909,31 @@ class App:
 
     # -- file scaricati e versioni migliori ---------------------------------
     def _files(self, windows=True):
-        """Download di Windows (primo livello), cartelle aggiunte da te e cartella dell'app."""
-        discover.unpack(self.download_root)
-        files = discover.audio_files([discover.downloads_folder()] if windows else [], [*self.settings["watch"], self.download_root])
-        sent = self.lib.get("torrents", {})
-        good = discover.torrent_done(self.torrent_root, sent) if sent else set()
-        return [(p, st) for p, st in files if not library.within(p, self.torrent_root) or os.path.normcase(p) in good]
+        """Download di Windows (primo livello), cartelle aggiunte da te, album di qBittorrent e cartelle dei download di prima."""
+        old = self._old_downloads()
+        for p in old:
+            discover.unpack(p)
+        files = discover.audio_files([discover.downloads_folder()] if windows else [], [*self.settings["watch"], *old, self.torrent_root])
+        sent, sites = self.lib.get("torrents", {}), [self.torrent_root, *(os.path.join(p, "Torrent") for p in old)]
+        good = {f for r in sites for f in discover.torrent_done(r, sent)} if sent else set()
+        return [(p, st) for p, st in files if not any(library.within(p, r) for r in sites) or os.path.normcase(p) in good]
 
     def _downloads(self, tracks):
         return discover.list_downloads(self._files(), tracks, self.lib.get("wanted", []))
 
+    def _kept(self, tracks):
+        """Copie migliori ma non identiche, gia tra i brani accanto a quello che possono sostituire: [(brano, percorso della copia)]."""
+        by, out = {t["id"]: t for t in tracks}, []
+        for new, old in self.lib.get("kept", {}).items():
+            old = self.lib.newest(old)
+            if new != old and new in by and old in by:
+                out.append((by[old], by[new]["path"]))
+        return out
+
     def _known(self, path, tracks):
-        """Si accettano solo file visti nelle cartelle controllate o scelti a mano dall'utente."""
+        """Si accettano solo file visti nelle cartelle controllate, copie tenute accanto al brano o file scelti a mano dall'utente."""
         path = os.path.abspath(path)
-        if path in self.by_hand and os.path.isfile(path):
+        if path in self.by_hand and os.path.isfile(path) or any(os.path.normcase(p) == os.path.normcase(path) for _, p in self._kept(tracks)):
             return path
         if any(os.path.normcase(f["path"]) == os.path.normcase(path) for f in self._downloads(tracks)):
             return path
@@ -695,7 +971,8 @@ class App:
     def import_files(self, body):
         tracks = self.tracks()
         known = {f["path"]: f["names"] for f in self._downloads(tracks)}
-        done = discover.import_files([i for i in body["items"] if i["path"] in known], self.settings["new_root"])
+        items = [{**i, "genre": self.genre(i.get("genre"), body.get("genre_ok"))} for i in body["items"] if i["path"] in known]
+        done = discover.import_files(self.lib, items, self.settings["new_root"])
         with self.lock:
             left = [w for w in self.lib.get("wanted", [])
                     if not any(discover.fits(w, x) for p in done for x in known[p["path"]])]
@@ -710,7 +987,7 @@ class App:
         return {"same": bool(best), "price": best["price"] if best else None, "other": bool(rows)}
 
     def _track(self, tid):
-        t = next((x for x in self.tracks() if x["id"] == tid), None)
+        t = next(iter(self.lib.tracks(self.settings["new_root"], only=tid)), None)
         if not t:
             raise ValueError("Brano non trovato.")
         return t
@@ -750,6 +1027,7 @@ class App:
         one = body.get("id")
         jobs = [(t, f["path"]) for t in tracks if (t["id"] == one if one else upgrade.improvable(t))
                 for f in upgrade.candidates(t, files)]
+        jobs += [(t, p) for t, p in self._kept(tracks) if (t["id"] == one if one else upgrade.improvable(t))]
         if one:
             jobs += [(t, p) for t in tracks if t["id"] == one for p in self.by_hand if os.path.isfile(p)
                      and p == os.path.abspath(body.get("path") or "")]
@@ -786,10 +1064,14 @@ class App:
     def _swap(self, t, path, res):
         if not any(x["id"] == t["id"] for x in self.tracks()):
             raise ValueError("Il brano non è più in libreria.")
-        if any(x["id"] == library.fingerprint(path) for x in self.tracks()):
-            raise ValueError("Il file è già in libreria.")
-        copy = upgrade.place(path, t, self.settings["better_root"])
-        new = self.lib.add_file(copy, self.settings["better_root"])
+        here = library.fingerprint(path)
+        if any(x["id"] == here for x in self.tracks()):
+            if here == t["id"] or here not in self.lib.get("kept", {}):
+                raise ValueError("Il file è già in libreria.")
+            copy, new = path, here                           # e gia tra i brani: resta dov'e
+        else:
+            copy = upgrade.place(self.lib, path, t, self.settings["better_root"])
+            new = self.lib.add_file(copy, self.settings["better_root"])
         if not new:
             raise ValueError("Impossibile leggere il file copiato.")
         if new == t["id"]:
@@ -826,6 +1108,8 @@ class App:
             mine = self.lib.user_data(new["id"])             # voto e genere dati nel frattempo valgono ancora
             self.lib.edit(old, {k: mine[k] for k in ("vote", "genre", "format", "camelot") if k in mine})
             self.lib.toggle("stay", olds, True)             # l'hai voluto tu: non si cambia piu da solo
+            if new["id"] in self.lib.get("kept", {}):
+                self.lib.toggle("dropped", [new["id"]], False)      # sta tra i brani: torna a vedersi accanto all'altro
         return {"id": old}
 
     # -- basi con dj-claude ---------------------------------------------------
@@ -835,7 +1119,7 @@ class App:
         return {"ready": True, "styles": bases.styles(self.home, self.data_dir)}
 
     def base_make(self, body):
-        folder = os.path.join(self.data_dir, "temporanei")
+        folder = folders.inner(self.data_dir, "temp")
         os.makedirs(folder, exist_ok=True)
         key = secrets.token_urlsafe(9)
         path = os.path.join(folder, f"base-{key}.mp3")
@@ -852,9 +1136,9 @@ class App:
         b = self.bases.get(body["key"])
         if not b or not os.path.isfile(b["path"]):
             raise ValueError("Loop non più disponibile: crealo di nuovo.")
-        folder = os.path.join(self.settings["new_root"], bases.GENRE)
+        folder, name = folders.spot(self.lib, self.settings["new_root"], bases.GENRE, "dj-claude", b["title"])
         os.makedirs(folder, exist_ok=True)
-        path = discover.free_path(folder, discover.safe_name("dj-claude - " + b["title"]), ".mp3")
+        path = discover.free_path(folder, name, ".mp3")
         shutil.copyfile(b["path"], path)
         tid = self.lib.add_file(path, self.settings["new_root"])
         if not tid:
@@ -864,7 +1148,16 @@ class App:
         self.lib.edit(tid, {"first_beat": 0.0, "bar": 0.0, "phrase": 0.0})
         return {"id": tid}
 
-    ROUTES = {"bases": base_styles, "base": base_make, "base-save": base_save, "state": state, "scan": scan, "plan": plan, "describe": describe, "alternatives": alternatives,
+    # Scrivono file: prima del primo avvio completato non si possono usare.
+    NEEDS = {"drop", "dj-read", "dj-go", "import", "media-convert", "grab", "grab-better", "grab-list", "grab-do", "free-download", "free-album", "base-save", "export", "trash-put", "replace", "reorder", "reorder-go"}
+
+    # Spostano o convertono file dentro la richiesta: finche una e in corso non si riavvia per aggiornare.
+    SLOW = {"import", "media-convert", "replace", "restore", "rename", "reorder-undo", "trash-put", "trash-restore", "trash-erase", "free-download", "base", "base-save"}
+
+    ROUTES = {"update-check": update_check, "update-go": update_go, "update-page": update_page, "set-up": set_up, "subfolders": subfolders, "genre-ok": genre_ok, "genres-again": genres_again, "reorder": lambda self, b: self.reorder.plan(b), "reorder-go": lambda self, b: self.reorder.go(b),
+              "reorder-undo": lambda self, b: self.reorder.undo(b), "reorder-state": lambda self, b: self.reorder.state, "reorder-save": lambda self, b: self.reorder.save(b),
+              "bases": base_styles, "base": base_make, "base-save": base_save, "state": state, "scan": scan, "drop": drop, "drop-close": drop_close, "list": list_ids,
+              "dj-read": lambda self, b: self.dj.read(b), "dj-state": lambda self, b: self.dj.state(), "dj-go": lambda self, b: self.dj.go(b), "dj-remove": lambda self, b: self.dj.remove(b), "dj-pick": dj_pick, "plan": plan, "describe": describe, "alternatives": alternatives,
               "edit": edit, "event": event, "arrange": arrange, "match": match, "pair": pair, "live": live,
               "news": news, "want": want, "draft": draft, "set-save": set_save, "set-delete": set_delete, "estimate": estimate,
               "export": export, "progress": progress, "settings": set_settings, "pick": pick, "open": open_folder,
@@ -881,7 +1174,7 @@ class App:
         path = self.lib.path_of(tid)
         if not path or not os.path.isfile(path) or os.path.splitext(path)[1].lower() in (".wav", ".flac", ".m4a"):
             return self.audio_file(tid)
-        folder = os.path.join(self.data_dir, "ascolto")
+        folder = folders.inner(self.data_dir, "listen")
         wav = os.path.join(folder, tid + ".wav")
         with self.exact_lock:
             if not os.path.exists(wav):
@@ -919,7 +1212,7 @@ class App:
         ext = os.path.splitext(path)[1].lower()
         if ext in PLAYABLE:
             return path, PLAYABLE[ext]
-        cached = os.path.join(self.data_dir, "ascolto", tid + ".mp3")
+        cached = os.path.join(folders.inner(self.data_dir, "listen"), tid + ".mp3")
         if not os.path.exists(cached):
             os.makedirs(os.path.dirname(cached), exist_ok=True)
             with self.hear_lock:                             # il lettore chiede lo stesso file piu volte insieme
@@ -978,13 +1271,13 @@ def make_server(app, port=0):
                     if (self.headers.get("Host") or "").split(":")[0] not in ("127.0.0.1", "localhost"):
                         return self.reply(403)
                     with open(os.path.join(WEB, "index.html"), encoding="utf-8") as f:
-                        page = f.read().replace("%TOKEN%", app.token).replace("%VERSION%", VERSION).replace("%THEME%", app.THEMES.get(app.settings["theme"], "light dark")).replace("%LANG%", lang.now)
+                        page = f.read().replace("%TOKEN%", app.token).replace("%VERSION%", LABEL).replace("%THEME%", app.THEMES.get(app.settings["theme"], "light dark")).replace("%LANG%", lang.now)
                     csp = ("default-src 'self'; img-src 'self' data: https://*.mzstatic.com https://*.ytimg.com https://*.sndcdn.com https://*.scdn.co https://*.spotifycdn.com https://*.dzcdn.net "
                            "https://coverartarchive.org https://archive.org https://*.archive.org; media-src 'self' https://archive.org "
                            "https://*.archive.org https://*.itunes.apple.com https://*.dzcdn.net; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'")
                     return self.reply(200, page.encode(), "text/html; charset=utf-8",
                                       [("Cache-Control", "no-store"), ("Content-Security-Policy", csp)])
-                if parts[0] in ("english.js", "say.js", "lang.js", "icons.js", "base.js", "player.js", "better.js", "explore.js", "bases.js", "get.js", "extra.js", "sizes.js", "app.js", "style.css", "icon.svg") and len(parts) == 1:
+                if parts[0] in ("english.js", "say.js", "lang.js", "icons.js", "base.js", "player.js", "better.js", "explore.js", "bases.js", "get.js", "extra.js", "sizes.js", "folders.js", "djlib.js", "app.js", "style.css", "icon.svg") and len(parts) == 1:
                     with open(os.path.join(WEB, parts[0]), "rb") as f:
                         kind = {"js": "text/javascript", "css": "text/css", "svg": "image/svg+xml"}[parts[0].split(".")[1]]
                         return self.reply(200, f.read(), kind + "; charset=utf-8", [("Cache-Control", "no-store")])
@@ -1061,7 +1354,18 @@ def make_server(app, port=0):
                 if not self.allowed(self.headers.get("X-Token")) or name not in app.ROUTES:
                     return self.reply(404)
                 try:
-                    out, code = app.ROUTES[name](app, json.loads(raw or b"{}")), 200
+                    if not app.ready and name in app.NEEDS:
+                        raise ValueError("Prima scegli le cartelle.")
+                    slow = name in app.SLOW
+                    with app.work_lock:
+                        app.working += slow
+                    try:
+                        out, code = app.ROUTES[name](app, json.loads(raw or b"{}")), 200
+                    finally:
+                        with app.work_lock:
+                            app.working -= slow
+                except NewGenre as e:
+                    out, code = {"error": str(e), "new_genre": e.name}, 400
                 except ValueError as e:
                     out, code = {"error": str(e)}, 400
                 except OSError as e:

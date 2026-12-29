@@ -228,6 +228,7 @@ function drawLane(g, y, h, w, id, pos, rate, dim) {
   }
   g.globalAlpha = 1; g.font = "600 12px Bahnschrift, sans-serif";
   for (const [time, kind] of t.cues || []) if (kind === "drop") { const x = mid + (time - pos) / rate * scale; if (x > -30 && x < w) { g.fillStyle = BAND[2]; g.fillRect(x - 1, y, 3, h); g.fillRect(x, y, 40, 15); g.fillStyle = BAND[4]; g.fillText("DROP", x + 5, y + 12); } }
+  for (const [time, , n, name, color] of t.hot || []) { const x = mid + (time - pos) / rate * scale, text = [n < 0 ? "" : "ABCDEFGH"[n], name].filter(Boolean).join(" ") || "CUE", long = g.measureText(text).width + 10; if (x > -long && x < w) { g.fillStyle = color || BAND[3]; g.fillRect(x - 1, y, 2, h); g.fillRect(x, y + h - 15, long, 15); g.fillStyle = color && parseInt(color.slice(1, 3), 16) * .3 + parseInt(color.slice(3, 5), 16) * .59 + parseInt(color.slice(5), 16) * .11 < 110 ? "#fff" : "#000"; g.fillText(text, x + 5, y + h - 3); } }
 }
 function drawZoom() {
   const c = $("p-zoom"), w = c.clientWidth, h = c.clientHeight, dpr = devicePixelRatio || 1; if (!w || !h) return;
@@ -260,7 +261,7 @@ function frame() {
   const sign = playing ? "" : [t.id, pos, !!P.wave, !!detail(t.id), $("p-wave").clientWidth, r?.start, r?.end, t.bpm, t.bar, t.first_beat, P.index].join(); if (sign && sign === drawn) return; drawn = sign;
   if (S.zoom) drawZoom();
   $("p-time").textContent = clock(pos);
-  drawWave($("p-wave"), P.wave, { duration: t.duration, pos, start: mineRow ? r.start : 0, end: mineRow ? r.end : t.duration, cues: t.cues });
+  drawWave($("p-wave"), P.wave, { duration: t.duration, pos, start: mineRow ? r.start : 0, end: mineRow ? r.end : t.duration, cues: t.cues, hot: t.hot });
   P.an.getByteFrequencyData(P.bins ||= new Uint8Array(P.an.frequencyBinCount)); drawEq(P.bins); headAt();
 }
 /** Lo spettro come una fila di led: bassi, medi e acuti con i colori delle onde. */
@@ -296,7 +297,7 @@ function setEdge(which) {
 
 // ---------- correzione di BPM, griglia e tonalità ----------
 async function fix(id, body) {
-  const { track } = await api("edit", { id, changes: {}, ...body }); Object.assign(T(id), track);
+  const { track } = await api("edit", { id, changes: {}, ...body }); Object.assign(T(id), track, { hay: undefined });
   const typing = document.activeElement; if (!$("tab-lib").hidden && !($("lib").contains(typing) && typing.matches("input") && typing.was !== undefined && typing.value !== typing.was)) drawLib(); if ($("grid").open) drawGrid();
   if (S.rows.some((r) => r.id === id)) await refresh(); if (active()?.id === id) now(); return track;
 }

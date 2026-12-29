@@ -8,9 +8,19 @@ node_modules/
 __pycache__/
 
 # Dati e musica di chi usa l'app dal codice
-dati/
-Musica nuova/
-Versioni migliori/
-Download/
-Cestino/
-Scalette/
+/dati/
+/data/
+/Musica nuova/
+/New Music/
+/Versioni migliori/
+/Upgraded Tracks/
+/Download/
+/Downloads/
+/Cestino/
+/Trash/
+/Scalette/
+/Playlists/
+/Lorpbox/
+*.db
+*.db-wal
+*.db-shm

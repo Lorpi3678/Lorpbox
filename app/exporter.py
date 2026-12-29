@@ -200,11 +200,18 @@ def rekordbox_xml(name, written):
         if t.get("bpm"):
             first = t.get("bar", t.get("first_beat", 0))
             first = first if first >= 0 else first % (240 / t["bpm"])
-            out.append(f'      <TEMPO Inizio="{first:.3f}" Bpm="{t["bpm"]:.2f}" Metro="4/4" Battito="1"/>')
+            for at, bpm in t.get("tempo") or [(first, t["bpm"])]:
+                at, bpm = at if at >= 0 else at % (240 / bpm), bpm
+                out.append(f'      <TEMPO Inizio="{at:.3f}" Bpm="{bpm:.2f}" Metro="4/4" Battito="1"/>')
+        own = t.get("hot") or []                             # i punti cue del DJ tornano dove li aveva messi, i nostri nei posti liberi
+        for at, end, n, label, color in own:
+            rgb = "".join(f' {c}="{int(color[k:k + 2], 16)}"' for c, k in (("Red", 1), ("Green", 3), ("Blue", 5))) if color else ""
+            out.append(f'      <POSITION_MARK Name={q(label)} Type="{4 if end else 0}" Start="{at:.3f}"' + (f' End="{end:.3f}"' if end else "") + f' Num="{n}"{rgb}/>')
         marks = [(lang.say("Entrata"), r["start"]), (lang.say("Uscita"), r["end"] - (r.get("fade") or 0))]
-        marks += [("Drop", c[0]) for c in t.get("cues") or [] if c[1] == "drop"]
+        marks += [("Drop", c[0]) for c in t.get("cues") or [] if c[1] == "drop"] if not own else []
+        free = [k for k in range(8) if k not in {c[2] for c in own}]
         for k, (label, at) in enumerate(marks[:8]):
-            out.append(f'      <POSITION_MARK Name="{label}" Type="0" Start="{at:.3f}" Num="{k}"/>')
+            out.append(f'      <POSITION_MARK Name="{label}" Type="0" Start="{at:.3f}" Num="{free[k] if k < len(free) else -1}"/>')
         out.append("    </TRACK>")
     out += ["  </COLLECTION>", "  <PLAYLISTS>", '    <NODE Type="0" Name="ROOT" Count="1">',
             f'      <NODE Name={q(name)} Type="1" KeyType="0" Entries="{len(written)}">']

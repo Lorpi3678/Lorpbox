@@ -22,6 +22,8 @@ import analysis
 import bases
 import convert
 import discover
+import folders
+import genres
 import sorter
 import upgrade
 from exporter import clock
@@ -171,7 +173,7 @@ class Engine:
     """yt-dlp: i siti cambiano spesso, quindi si aggiorna da solo a parte, senza rifare l'app."""
 
     def __init__(self, data_dir, home):
-        self.own, self.home = os.path.join(data_dir, "motore"), home
+        self.own, self.home = folders.inner(data_dir, "engine"), home
         self.places = [os.path.join(getattr(sys, "_MEIPASS", ""), "motore"), self.own]
         self.lock, self.mod, self.used = threading.Lock(), None, []
 
@@ -280,7 +282,7 @@ def explain(e):
 
 
 class Grabber:
-    SHOW = ("key", "url", "source", "title", "artist", "seconds", "cover", "state", "note", "stale", "progress", "genre", "why", "list",
+    SHOW = ("key", "url", "source", "title", "artist", "seconds", "cover", "state", "note", "stale", "progress", "genre", "why", "suggest", "list",
             "id", "better", "new", "have", "quality", "cutoff")
 
     def __init__(self, app):
@@ -290,7 +292,7 @@ class Grabber:
         self.heavy, self.down, self.asked, self.quiet = threading.Semaphore(HEAVY), 0, [], 0.0
         self.landing, self.saving = threading.Condition(), []            # i brani che si stanno mettendo in libreria adesso
         self.learning, self.rest, self.asks, self.ended, self.batch = False, 0.0, 0, 0, 0
-        self.temp = os.path.join(app.data_dir, "temporanei")
+        self.temp = folders.inner(app.data_dir, "temp")
         for name in os.listdir(self.temp) if os.path.isdir(self.temp) else ():
             if name.startswith(("scarica-", "assaggio")):
                 shutil.rmtree(os.path.join(self.temp, name), ignore_errors=True)
@@ -299,6 +301,7 @@ class Grabber:
         self.items = self.lib.get("grabs", [])
         for i in self.items:
             i.setdefault("others", [])
+            i["genre"] = genres.canon(i["genre"], self.lib.unsorted())
             if i["state"] in BUSY:
                 i.update(state="fermato", note=CLOSED)
 
@@ -706,15 +709,19 @@ class Grabber:
                     return
 
     def settle(self):
-        """I brani finiti in "Da ordinare" prima che arrivasse il genere vanno nella loro cartella."""
-        if not within(self.app.data_dir, self.app.home):
+        """I brani rimasti da ordinare prima che arrivasse il genere vanno nella loro cartella."""
+        if not self.app.real:
             return                                           # dati copiati per una prova: le cartelle vere non si toccano
-        done = sorter.settle(self.lib, self.app.settings["new_root"])
+        done, wish = sorter.settle(self.lib, self.app.settings["new_root"])
+        self.app.wish = wish
         with self.lock:
-            for i in self.items if done else ():
+            for i in self.items if done or wish else ():
                 if i["id"] in done:
-                    i["genre"], i["why"] = done[i["id"]]
-            self.stamp += bool(done)
+                    i["genre"], i["why"], i["suggest"] = *done[i["id"]], ""
+                    self.stamp += 1
+                elif i["id"] in wish and i.get("suggest") != wish[i["id"]]:
+                    i["suggest"] = wish[i["id"]]
+                    self.stamp += 1
 
     def _rate(self, i, r):
         """Punti di una copia. I canali automatici "Release - Topic" non dicono chi suona: se titolo e durata sono quelli, si guarda la pagina."""
@@ -899,8 +906,8 @@ class Grabber:
         i["state"] = "preparo"
         with self.heavy:
             tags = [*(str(t) for t in info.get("tags") or []), *tail(info.get("title") or "")[1]]
-            genre, why = (i["chosen"], "scelto da te") if i["chosen"] else sorter.guess(
-                self.lib, app.tracks(), i["artist"], i["title"], info.get("genre") or i.get("hint") or "", tags, online=False)
+            genre, why, i["suggest"] = (i["chosen"], "scelto da te", "") if i["chosen"] else sorter.choose(
+                self.lib, app.settings["new_root"], app.tracks(), i["artist"], i["title"], info.get("genre") or i.get("hint") or "", tags, online=False, fresh=True)
             ready = self._mp3(i, raw, folder, i["artist"], i["title"], genre, info.get("thumbnail") or i["cover"])
             seconds = read_meta(ready, folder)["duration"]
             if brief["seconds"] and seconds < brief["seconds"] * 0.9 - 2:
@@ -918,7 +925,7 @@ class Grabber:
                 self.saving.append(mine)
             try:
                 root = app.settings["new_root"]
-                path = sorter.put(ready, os.path.join(root, discover.safe_name(genre, 60)), sorter.song_name(i["artist"], i["title"]), ".mp3")
+                path = sorter.put(ready, *folders.spot(self.lib, root, genre, i["artist"], i["title"]), ".mp3")
                 tid = self.lib.add_file(path, root)
             finally:
                 with self.landing:
@@ -933,8 +940,12 @@ class Grabber:
         if not t or t["error"]:
             raise ValueError("File scaricato non leggibile: riprova o scegli un'altra versione.")
         sorter.remember(self.lib, t, i["artist"], i["title"])
+        if not i["chosen"] and self.lib.shelf:
+            self.lib.shelf.auto(tid, {"site": [x for x in (info.get("genre") or i.get("hint"), *tags[:15]) if x]})
+            app.tagger.wake.set()
         i.update(state="fatto", id=tid, genre=genre, why=why, quality=t["quality"], cutoff=t["cutoff"], progress=1, note="")
-        if sorter.vague(genre):
+        if sorter.vague(genre) and not i["chosen"]:
+            sorter.wait_genre(self.lib, tid)
             self.settle()                                    # il genere puo essere arrivato mentre si convertiva
         app.found_wanted(sorter.song_name(i["artist"], i["title"]))
         if app.settings["auto_better"] and upgrade.improvable(t):
@@ -953,6 +964,9 @@ class Grabber:
             i.update(state="niente", progress=1, note="Hai ripristinato l'originale: non viene più cambiato da solo.")
             return
         t, auto = self.app._track(i["better"]), self.app.settings["auto_better"]
+        if any(x["id"] == t["id"] for x, _ in self.app._kept(self.app.tracks())):
+            i.update(state="fatto", progress=1, note="Copia di qualità superiore già in libreria: ascoltala e sostituisci.")
+            return
         found, tried, failed, best, spare = {}, 0, None, None, None
         with self.lock:
             done = {x["url"] for x in self.items if t["id"] in (x.get("id"), x.get("new")) and x["url"]}      # la copia da cui viene il tuo file
@@ -1036,14 +1050,27 @@ class Grabber:
         return True
 
     def _keep(self, i, t, folder, raw, original, res, r):
-        """La copia migliore va in `Download`: lo scambio lo decide l'utente."""
+        """Migliore ma non identica: entra tra i brani accanto alla tua, e lo scambio lo decide l'utente."""
         ready = self._ready(i, t, folder, raw, original, res, r)
         if not ready:
             return False
         if not any(x["id"] == t["id"] for x in self.app.tracks()):
             raise ValueError("Il brano non è più in libreria.")
-        os.utime(ready, (time.time() - 60,) * 2)            # e gia intero: si puo confrontare subito
-        sorter.put(ready, self.app.download_root, sorter.song_name(t["artist"], t["title"]), ".mp3")
+        root = self.app.settings["new_root"]
+        path = sorter.put(ready, *folders.spot(self.lib, root, t["genre"], t["artist"], t["title"]), ".mp3")
+        new = self.lib.add_file(path, root)
+        if not new or os.path.normcase(self.lib.path_of(new)) != os.path.normcase(path):      # questa copia c'e gia, identica
+            os.remove(path)
+            folders.prune(os.path.dirname(path), root)
+            return False
+        if self.lib.shelf:
+            self.lib.shelf.copy(t["id"], new)
+        mine = self.lib.user_data(t["id"])                  # con la tua accanto il nome del file finisce in "(2)", il titolo no
+        self.lib.edit(new, {"artist": t["artist"], "title": t["title"], **({"genre": mine["genre"]} if "genre" in mine else {})})
+        if t["id"] in self.lib.get("waiting", []):
+            sorter.wait_genre(self.lib, new)
+        with self.lib.lock:
+            self.lib.put("kept", {**self.lib.get("kept", {}), new: t["id"]})
         self.app.set_nofree(t["id"], False)
         gap = round(res["seconds"] - t["duration"])
         but = f", ma dura {abs(gap)} secondi in {'più' if gap > 0 else 'meno'}" if res["version"] != "uguale" else f", ma {res['why']}" if res["why"] else ""

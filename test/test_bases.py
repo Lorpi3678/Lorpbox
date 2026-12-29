@@ -97,6 +97,7 @@ for name, body, word in (("BPM zero", {"bpm": 0, "style": "style:House"}, "BPM")
 # Dentro l'app: prova, salvataggio, e niente basi nelle scalette automatiche.
 bases.engine = lambda home, real=bases.engine: real(BASE)
 app = server.App(os.path.join(work, "App", "dati"), os.path.join(work, "App"))
+app.set_up({})
 b = app.base_make({"style": "style:Techno", "bpm": 138, "camelot": "4A", "bars": 16})
 check("ascolto prima di salvare", app.audio_file("base-" + b["key"])[1] == "audio/mpeg" and not app.tracks())
 saved = app.base_save({"key": b["key"]})["id"]

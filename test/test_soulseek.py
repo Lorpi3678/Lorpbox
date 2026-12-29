@@ -43,6 +43,7 @@ shutil.copy2(songs[0]["path"], os.path.join(old, "Techno", "Artista 0 - Pezzo 0.
 # -- la libreria cambia disco, quella vecchia esiste ancora ---------------------
 discover.downloads_folder = lambda: os.path.join(work, "scaricati")
 app = server.App(os.path.join(home, "dati"), home)
+app.set_up({})
 
 
 def read(roots):
@@ -53,7 +54,7 @@ def read(roots):
 
 a = read([old])
 one = next(i for i, t in a.items() if t["title"] == "Pezzo 1")
-app.edit({"id": one, "changes": {"vote": 1, "bpm": 171.5, "genre": "Mio genere"}})
+app.edit({"id": one, "changes": {"vote": 1, "bpm": 171.5, "genre": "Mio genere"}, "genre_ok": True})
 a = {t["id"]: t for t in app.tracks(full=True)}
 shutil.copytree(old, new)
 analyzed, real = [], analysis.analyze
@@ -108,7 +109,7 @@ try:
     check("rifiuta di misurare altri file", False)
 except ValueError:
     check("rifiuta di misurare altri file", True)
-r = app.import_files({"items": [{"path": done, "genre": "Prova Genere"}]})
+r = app.import_files({"items": [{"path": done, "genre": "Prova Genere"}], "genre_ok": True})
 for _ in range(100):
     if not app.lib.status["running"] and any(t["title"] == "Brano Finito" for t in app.tracks()):
         break

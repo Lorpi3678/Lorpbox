@@ -28,7 +28,7 @@ def _move(src, dst):
     try:
         shutil.copy2(src, part)
         if os.path.getsize(part) != os.path.getsize(src) or fingerprint(part) != fingerprint(src):
-            raise ValueError("Spostamento nel cestino non riuscito: il brano è rimasto nella cartella di origine.")
+            raise ValueError("Spostamento non riuscito: il brano è rimasto nella cartella di origine.")
         os.replace(part, dst)
     finally:
         if os.path.exists(part):
@@ -45,11 +45,22 @@ class Trash:
         self.lib, self.folder, self.lock = lib, folder, threading.RLock()
 
     def _file(self, f):
-        """Percorso nel cestino: si usa solo il nome salvato, mai una cartella diversa."""
-        path = os.path.join(self.folder, os.path.basename(f["file"]))
-        if not within(path, self.folder):
+        """Percorso nel cestino: solo il nome salvato, nella cartella che era il cestino quando ci e finito."""
+        folder = f.get("in") or self.folder
+        path = os.path.join(folder, os.path.basename(f["file"]))
+        if not within(path, folder):
             raise ValueError("Percorso non valido.")
         return path
+
+    def folders(self):
+        """Il cestino di adesso e quelli di prima che contengono ancora qualcosa."""
+        return list({os.path.normcase(p): p for p in (self.folder, *(f.get("in") or self.folder for r in self.lib.get("trash", []) for f in r["files"]))}.values())
+
+    def change(self, folder):
+        """Cambia la cartella del cestino: quello che c'e gia dentro resta dov'e e si ripristina da li."""
+        with self.lock:
+            self.lib.put("trash", [{**r, "files": [{**f, "in": f.get("in") or self.folder} for f in r["files"]]} for r in self.lib.get("trash", [])])
+            self.folder = folder
 
     def path(self, key):
         """Per riascoltare prima di decidere."""
@@ -66,10 +77,10 @@ class Trash:
 
     def _copies(self, tid, path, root, roots):
         """Lo stesso identico file puo stare in piu cartelle: senza toglierli tutti la canzone tornerebbe subito in elenco."""
-        found, size, seen = [(path, root)], os.path.getsize(path), {os.path.normcase(path)}
+        found, size, seen, mine = [(path, root)], os.path.getsize(path), {os.path.normcase(path)}, self.folders()
         for r in roots:
             for base, dirs, names in os.walk(r):
-                dirs[:] = [d for d in dirs if not within(os.path.join(base, d), self.folder)]
+                dirs[:] = [d for d in dirs if not any(within(os.path.join(base, d), x) for x in mine)]
                 for n in names:
                     p = os.path.join(base, n)
                     try:
@@ -102,7 +113,7 @@ class Trash:
                     dst = discover.free_path(self.folder, discover.safe_name(base), ext)
                     size = os.path.getsize(path)
                     _move(path, dst)
-                    done.append({"id": tid, "file": os.path.basename(dst), "from": path, "root": root, "size": size})
+                    done.append({"id": tid, "file": os.path.basename(dst), "in": self.folder, "from": path, "root": root, "size": size})
             except (OSError, ValueError):
                 for f in reversed(done):                       # o tutti o nessuno
                     _move(self._file(f), f["from"])

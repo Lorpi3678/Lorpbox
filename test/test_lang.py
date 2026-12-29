@@ -59,7 +59,7 @@ class Page(html.parser.HTMLParser):
 
 def web():
     src = read("web", "english.js")
-    pairs = [(json.loads(k), json.loads(v)) for k, v in re.findall(rf"^\s*({STR})\s*:\s*({STR}),?\s*$", src.split("const ENGLISH_GENRES")[0], re.M)]
+    pairs = [(json.loads(k), json.loads(v)) for k, v in re.findall(rf"^\s*({STR})\s*:\s*({STR}),?\s*$", src, re.M)]
     words, used = dict(pairs), set()
     tell("web: voci ripetute", [k for k, _ in pairs if sum(k == x for x, _ in pairs) > 1])
     page = Page()
